@@ -178,10 +178,10 @@ function coffeeTexture(): THREE.CanvasTexture {
     const cx = size / 2;
     const cy = size / 2;
     const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, size * 0.46);
-    g.addColorStop(0, "rgba(58,30,14,0.96)");
-    g.addColorStop(0.6, "rgba(72,38,18,0.9)");
-    g.addColorStop(0.85, "rgba(96,58,30,0.62)");
-    g.addColorStop(1, "rgba(96,58,30,0)");
+    g.addColorStop(0, "rgba(98,52,22,0.97)");
+    g.addColorStop(0.6, "rgba(118,66,30,0.93)");
+    g.addColorStop(0.85, "rgba(146,96,52,0.66)");
+    g.addColorStop(1, "rgba(146,96,52,0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 7; i++) {
@@ -189,10 +189,10 @@ function coffeeTexture(): THREE.CanvasTexture {
       const r = size * (0.34 + Math.random() * 0.1);
       ctx.beginPath();
       ctx.ellipse(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 10 + Math.random() * 26, 8 + Math.random() * 18, a, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(68,36,16,0.75)";
+      ctx.fillStyle = "rgba(104,56,24,0.78)";
       ctx.fill();
     }
-    ctx.fillStyle = "rgba(255,225,180,0.16)";
+    ctx.fillStyle = "rgba(255,232,192,0.26)";
     ctx.beginPath();
     ctx.ellipse(cx - 18, cy - 22, 26, 14, -0.5, 0, Math.PI * 2);
     ctx.fill();
@@ -299,9 +299,9 @@ export class Kitchen {
 
     this.steamMaterial = new THREE.SpriteMaterial({
       map: this.soft,
-      color: 0xfff2dd,
+      color: 0xffe4c0,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.15,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -463,7 +463,8 @@ export class Kitchen {
     puddle.scale.set(platform.puddle.width, platform.puddle.width * 1.85, 1);
     group.add(puddle);
 
-    const puddleSteam = this.makeSteam(platform.puddle.x - 0.1, FLOOR_Y + 0.16, 0.3, 0.5);
+    const puddleSteam = this.makeSteam(platform.puddle.x - 0.1, FLOOR_Y + 0.12, 0.14, 0.5);
+    (puddleSteam.sprite.material as THREE.SpriteMaterial).opacity *= 0.3;
     group.add(puddleSteam.sprite);
     steam.push(puddleSteam);
 

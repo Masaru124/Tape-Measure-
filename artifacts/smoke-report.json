@@ -1,19 +1,19 @@
 {
-  "startedAt": "2026-12-09T13:07:55.774Z",
+  "startedAt": "2026-12-09T13:25:06.835Z",
   "bundle": {
-    "jsGzip": 148498,
-    "totalGzip": 152844,
-    "totalRaw": 602166,
+    "jsGzip": 148565,
+    "totalGzip": 152899,
+    "totalRaw": 602360,
     "files": [
       {
-        "file": "dist/assets/index-B0xQxqzF.js",
-        "raw": 583376,
-        "gzip": 148498
+        "file": "dist/assets/index-BmnMN5pB.js",
+        "raw": 583549,
+        "gzip": 148565
       },
       {
         "file": "dist/index.html",
-        "raw": 18790,
-        "gzip": 4346
+        "raw": 18811,
+        "gzip": 4334
       }
     ]
   },
@@ -21,7 +21,7 @@
   "externalRequests": [],
   "requests": [
     "http://127.0.0.1:4173/?test=1",
-    "http://127.0.0.1:4173/assets/index-B0xQxqzF.js"
+    "http://127.0.0.1:4173/assets/index-BmnMN5pB.js"
   ],
   "checks": [
     {
@@ -35,7 +35,7 @@
     {
       "name": "canvas renders non-blank pixels",
       "ok": true,
-      "detail": "variance 2764.2, 116 colour buckets"
+      "detail": "variance 2749.2, 114 colour buckets"
     },
     {
       "name": "run starts at the counter edge",
@@ -45,12 +45,12 @@
     {
       "name": "pointer hold unspools the blade",
       "ok": true,
-      "detail": "1.12 m"
+      "detail": "1.07 m"
     },
     {
       "name": "blade stays inside the anchor ring before release",
       "ok": true,
-      "detail": "0.288 m from anchor"
+      "detail": "0.329 m from anchor"
     },
     {
       "name": "U-channel is still stiff inside standout",
@@ -70,12 +70,12 @@
     {
       "name": "blade flattens and buckles past standout",
       "ok": true,
-      "detail": "buckle 0.38 at 2.11 m"
+      "detail": "buckle 0.36 at 2.10 m"
     },
     {
       "name": "over-extension ends the run in the coffee hazard",
       "ok": true,
-      "detail": "tip y -0.57"
+      "detail": "tip y -0.54"
     },
     {
       "name": "death overlay appears",
@@ -88,7 +88,7 @@
     {
       "name": "touch hold unspools the blade",
       "ok": true,
-      "detail": "0.25 m"
+      "detail": "0.24 m"
     },
     {
       "name": "touch release is received",
@@ -98,7 +98,7 @@
     {
       "name": "mobile canvas renders non-blank pixels",
       "ok": true,
-      "detail": "variance 2147.8"
+      "detail": "variance 2125.5"
     },
     {
       "name": "mobile viewport has no runtime errors",
@@ -112,7 +112,7 @@
     {
       "name": "gzipped initial bundle under 3 MB",
       "ok": true,
-      "detail": "149.3 KB gzip (145.0 KB JS), 0.57 MB raw"
+      "detail": "149.3 KB gzip (145.1 KB JS), 0.57 MB raw"
     },
     {
       "name": "no external script or font tags",
@@ -150,8 +150,8 @@
       }
     },
     "pixels": {
-      "variance": 2764.226657525669,
-      "distinct": 116,
+      "variance": 2749.15366658548,
+      "distinct": 114,
       "nonBlank": true
     },
     "started": {
@@ -180,16 +180,16 @@
       "nuts": 0,
       "jumps": 0,
       "latchable": false,
-      "anchorDistance": 1.367965473943418,
+      "anchorDistance": 1.3809127830496328,
       "playerX": 1.7799999999999994,
       "playerY": 0.18,
       "fpsBudget": 0,
       "blade": {
-        "length": 0.032619466666666666,
+        "length": 0.019666666666666666,
         "mode": "extending",
         "buckle": 0,
-        "tipX": 1.9826194666657164,
-        "tipY": 0.25999981300428643
+        "tipX": 1.9696666666665903,
+        "tipY": 0.2599999590179806
       }
     },
     "extended": {
@@ -199,16 +199,16 @@
       "nuts": 0,
       "jumps": 0,
       "latchable": true,
-      "anchorDistance": 0.2880494790550585,
+      "anchorDistance": 0.3287845328075628,
       "playerX": 1.7799999999999994,
       "playerY": 0.18,
       "fpsBudget": 0,
       "blade": {
-        "length": 1.1159362666666666,
+        "length": 1.0745836746671342,
         "mode": "extending",
         "buckle": 0,
-        "tipX": 3.0658917663338228,
-        "tipY": 0.25251301286693495
+        "tipX": 3.0245468305124374,
+        "tipY": 0.25331484728537634
       }
     },
     "landed": {
@@ -237,16 +237,16 @@
       "nuts": 1,
       "jumps": 1,
       "latchable": false,
-      "anchorDistance": 1.6941893077205548,
+      "anchorDistance": 1.7180479128025716,
       "playerX": 6.351381658222525,
       "playerY": 0.18,
       "fpsBudget": 0,
       "blade": {
-        "length": 0.10687324799899142,
+        "length": 0.08299999999999999,
         "mode": "extending",
         "buckle": 0,
-        "tipX": 6.628254905862992,
-        "tipY": 0.2599934232988527
+        "tipX": 6.604381658121236,
+        "tipY": 0.2599969193996503
       }
     },
     "buckling": {
@@ -256,16 +256,16 @@
       "nuts": 1,
       "jumps": 1,
       "latchable": false,
-      "anchorDistance": 0.38466244744038774,
+      "anchorDistance": 0.3652114575197688,
       "playerX": 6.351381658222525,
       "playerY": 0.18,
       "fpsBudget": 0,
       "blade": {
-        "length": 2.1141799146647626,
+        "length": 2.0983333333333323,
         "mode": "extending",
-        "buckle": 0.3831462373960519,
-        "tipX": 8.558623874196227,
-        "tipY": -0.10278924919936622
+        "buckle": 0.36382113821138073,
+        "tipX": 8.550143517802523,
+        "tipY": -0.0846882862100492
       }
     },
     "dead": {
@@ -275,16 +275,16 @@
       "nuts": 1,
       "jumps": 1,
       "latchable": false,
-      "anchorDistance": 0.8320587447451493,
+      "anchorDistance": 0.8061481707965745,
       "playerX": 6.351381658222525,
       "playerY": 0.18,
       "fpsBudget": 0,
       "blade": {
-        "length": 2.526179914664761,
+        "length": 2.498333333333331,
         "mode": "extending",
-        "buckle": 0.885585261786294,
-        "tipX": 8.631896436406015,
-        "tipY": -0.5719471013201172
+        "buckle": 0.8516260162601594,
+        "tipX": 8.635890887908674,
+        "tipY": -0.5422660019971868
       }
     },
     "restarted": {
@@ -313,21 +313,21 @@
       "nuts": 0,
       "jumps": 0,
       "latchable": false,
-      "anchorDistance": 1.1490591803170973,
+      "anchorDistance": 1.1626907849994876,
       "playerX": 1.7799999999999994,
       "playerY": 0.18,
       "fpsBudget": 60,
       "blade": {
-        "length": 0.2516402720007065,
+        "length": 0.238,
         "mode": "extending",
         "buckle": 0,
-        "tipX": 2.201640246054438,
-        "tipY": 0.2599141497646659
+        "tipX": 2.187999980363731,
+        "tipY": 0.2599273673433202
       }
     },
     "mobilePixels": {
-      "variance": 2147.8039713792386,
-      "distinct": 106,
+      "variance": 2125.49766466222,
+      "distinct": 100,
       "nonBlank": true
     }
   },
