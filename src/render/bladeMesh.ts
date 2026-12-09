@@ -1,0 +1,159 @@
+import * as THREE from "three";
+import { SAMPLE_COUNT, type BladeSolver } from "../physics/bladeSolver";
+
+const COLS = 6;
+const ROWS = SAMPLE_COUNT;
+/** Chunky game-scale tape: 13 cm of width, standing on edge. */
+const BLADE_WIDTH = 0.16;
+const CHANNEL_DEPTH = 0.026;
+/** One ruler texture tile covers half a metre of blade. */
+const TILE_METRES = 0.5;
+
+/**
+ * Concave steel ribbon. One indexed BufferGeometry whose position/uv attributes
+ * are rewritten in place every frame. The cross-section is a U-channel whose
+ * depth follows the solver's flattening factor, so the blade visibly softens
+ * before it folds.
+ */
+export class BladeMesh {
+  readonly group = new THREE.Group();
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private readonly hook = new THREE.Group();
+  private readonly hookPlate: THREE.BoxGeometry;
+  private readonly hookLip: THREE.BoxGeometry;
+  private readonly hookMaterial: THREE.MeshStandardMaterial;
+  private readonly positions: Float32Array;
+  private readonly uvs: Float32Array;
+  private readonly positionAttribute: THREE.BufferAttribute;
+  private readonly uvAttribute: THREE.BufferAttribute;
+
+  constructor(solver: BladeSolver, texture: THREE.Texture) {
+    const vertexCount = ROWS * (COLS + 1);
+    const geometry = new THREE.BufferGeometry();
+    this.positions = new Float32Array(vertexCount * 3);
+    this.uvs = new Float32Array(vertexCount * 2);
+    this.positionAttribute = new THREE.BufferAttribute(this.positions, 3);
+    this.positionAttribute.setUsage(THREE.DynamicDrawUsage);
+    this.uvAttribute = new THREE.BufferAttribute(this.uvs, 2);
+    this.uvAttribute.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute("position", this.positionAttribute);
+    geometry.setAttribute("uv", this.uvAttribute);
+
+    // Static cross-section normals: tilted across the U so the key light paints
+    // a highlight on the upper lip and a shadow in the channel.
+    const normals = new Float32Array(vertexCount * 3);
+    for (let i = 0; i < ROWS; i++) {
+      for (let j = 0; j <= COLS; j++) {
+        const index = i * (COLS + 1) + j;
+        const v = (j / COLS) * 2 - 1;
+        const nx = 0;
+        const ny = v * 0.52;
+        const nz = 1;
+        const inv = 1 / Math.hypot(nx, ny, nz);
+        normals[index * 3] = nx * inv;
+        normals[index * 3 + 1] = ny * inv;
+        normals[index * 3 + 2] = nz * inv;
+      }
+    }
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+
+    const indices = new Uint16Array((ROWS - 1) * COLS * 6);
+    let ptr = 0;
+    for (let i = 0; i < ROWS - 1; i++) {
+      for (let j = 0; j < COLS; j++) {
+        const a = i * (COLS + 1) + j;
+        const b = a + 1;
+        const c = a + (COLS + 1);
+        const d = c + 1;
+        indices[ptr++] = a;
+        indices[ptr++] = c;
+        indices[ptr++] = b;
+        indices[ptr++] = b;
+        indices[ptr++] = c;
+        indices[ptr++] = d;
+      }
+    }
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    geometry.computeBoundingSphere();
+
+    const material = new THREE.MeshStandardMaterial({
+      map: texture,
+      color: 0xffffff,
+      metalness: 0.45,
+      roughness: 0.3,
+      emissive: 0x1c1403,
+      emissiveIntensity: 0.35,
+      envMapIntensity: 1.15,
+      side: THREE.DoubleSide,
+    });
+
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+
+    // Steel end hook: a vertical plate with a forward lip.
+    this.hookPlate = new THREE.BoxGeometry(0.016, 0.132, 0.138);
+    this.hookLip = new THREE.BoxGeometry(0.062, 0.018, 0.138);
+    this.hookMaterial = new THREE.MeshStandardMaterial({
+      color: 0xb9c2ca,
+      metalness: 0.9,
+      roughness: 0.26,
+    });
+    const plate = new THREE.Mesh(this.hookPlate, this.hookMaterial);
+    plate.position.set(0.02, 0, 0);
+    const lip = new THREE.Mesh(this.hookLip, this.hookMaterial);
+    lip.position.set(0.055, -0.062, 0);
+    this.hook.add(plate, lip);
+    this.hook.frustumCulled = false;
+
+    this.group.add(this.mesh, this.hook);
+    this.group.visible = false;
+    this.update(solver);
+  }
+
+  update(solver: BladeSolver): void {
+    const visible = solver.extended;
+    this.group.visible = visible;
+    if (!visible) return;
+
+    const xs = solver.getCurveX();
+    const ys = solver.getCurveY();
+    const depth = CHANNEL_DEPTH * solver.channel;
+    const step = solver.length / (ROWS - 1);
+
+    for (let i = 0; i < ROWS; i++) {
+      const cx = xs[i];
+      const cy = ys[i];
+      const u = (i * step) / TILE_METRES;
+      for (let j = 0; j <= COLS; j++) {
+        const v = (j / COLS) * 2 - 1;
+        const index = i * (COLS + 1) + j;
+        // Width is vertical; the concave U bows back from the camera.
+        const offsetZ = depth * (v * v - 0.35);
+        this.positions[index * 3] = cx;
+        this.positions[index * 3 + 1] = cy + v * BLADE_WIDTH * 0.5;
+        this.positions[index * 3 + 2] = offsetZ;
+        this.uvs[index * 2] = u;
+        this.uvs[index * 2 + 1] = (j / COLS) * 1.0;
+      }
+    }
+
+    this.positionAttribute.needsUpdate = true;
+    this.uvAttribute.needsUpdate = true;
+
+    const last = ROWS - 1;
+    this.hook.position.set(xs[last], ys[last], 0);
+    const dx = xs[last] - xs[last - 1];
+    const dy = ys[last] - ys[last - 1];
+    this.hook.rotation.z = Math.atan2(dy, dx);
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.hookPlate.dispose();
+    this.hookLip.dispose();
+    this.hookMaterial.dispose();
+  }
+}

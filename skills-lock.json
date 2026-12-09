@@ -1,0 +1,215 @@
+{
+  "skills": {
+    "game-asset-pipeline": {
+      "commit": "31aa45e5a1761fc133cccabf22c7c935346292db",
+      "computedHash": "485fc4c13ca84af8d7141b91b2d4871d09d8e927a08717b94a42f263f8559721",
+      "skillPath": "skills/game-asset-pipeline/SKILL.md",
+      "source": "Xyloforge/claude-game-skills",
+      "sourceType": "github"
+    },
+    "game-detail-bar": {
+      "commit": "31aa45e5a1761fc133cccabf22c7c935346292db",
+      "computedHash": "a79993e7464eb5a6990ff803770425c0a075c37217387ef1dd95031504bf8607",
+      "skillPath": "skills/game-detail-bar/SKILL.md",
+      "source": "Xyloforge/claude-game-skills",
+      "sourceType": "github"
+    },
+    "game-engagement-ideas": {
+      "commit": "d709440506d188be1443589f81a11c059f7dc676",
+      "computedHash": "4bd5d446e36fed348728f39f805282638b2beb0f5758411bc305fd812409f25a",
+      "skillPath": "skills/game-engagement-ideas/SKILL.md",
+      "source": "Playgama/gamedev-skills",
+      "sourceType": "github"
+    },
+    "mobile-game-dev": {
+      "commit": "dbc3a0f8bec3bc62d84471adea1f25525fcc3ea1",
+      "computedHash": "6287d82f0d50a3c73e8fbafc715e0a9d14e0fe63016507e0842e45cb0c8aa14c",
+      "skillPath": "skills/mobile-game-dev/SKILL.md",
+      "source": "Ahmad1765/claude-mobile-game-playbook",
+      "sourceType": "github"
+    },
+    "playgama-game-video": {
+      "commit": "d709440506d188be1443589f81a11c059f7dc676",
+      "computedHash": "ec1f4135027848d11797180d4dd5c373b5bd2bcb2c5ac89a64457438a40669f9",
+      "skillPath": "skills/playgama-game-video/SKILL.md",
+      "source": "Playgama/gamedev-skills",
+      "sourceType": "github"
+    },
+    "threejs-3d-generator": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "cdf6cc5aa3bfbf54a441df9813466bbb29581ed99bb8a6ae99c1a90012b1188d",
+      "skillPath": "skills/threejs-3d-generator/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-aaa-graphics-builder": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "471efa220149fa2719a3507bfcad23c34e701cda81b68976385b818dd8cf42ad",
+      "skillPath": "skills/threejs-aaa-graphics-builder/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-aaa-vfx-builder": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "89afcf01af98a7803155cede4fe3117aa9549f37b820e5f304f7436910fb6bd7",
+      "skillPath": "skills/threejs-aaa-vfx-builder/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-animation": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "2686d953e17a59121254760b34b3af59c861a29fac28cd5f40f9b054e916ccfb",
+      "skillPath": "skills/threejs-animation/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-asset-pipeline": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "9187f3f4ccb4961ed13a903a351e8acc84fd3a8fb270d303b38d88f951f4797e",
+      "skillPath": "skills/threejs-asset-pipeline/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-audio-generator": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "62295ee8e5221510b01984d572c8e66553cc62c370da7f0c7730ef3b421d9668",
+      "skillPath": "skills/threejs-audio-generator/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-debug-profiler": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "d863b17a70b0fe25a314b123439c854d4c6a0e8fdb2bfeb9a8e85dd4175f255a",
+      "skillPath": "skills/threejs-debug-profiler/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-fundamentals": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "268a79c9d3f35bd7deffc65293f4bd1bcc141b496c69b0f67e9886fc28def4b2",
+      "skillPath": "skills/threejs-fundamentals/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-game-director": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "b34f0bd431c13a13744bf4bfa743064ad782608cc56a587e694b493a4040dc2b",
+      "skillPath": "skills/threejs-game-director/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-game-ui-designer": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "23a738e4a17426f9010de7922b926403e3de3c85dbecd21068d6637e5c08548a",
+      "skillPath": "skills/threejs-game-ui-designer/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-gameplay-systems": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "91af949e5146ae4d36f83cfe3ace62f189821c8efd4fbec083eae4df297fb203",
+      "skillPath": "skills/threejs-gameplay-systems/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-geometry": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "4762a54ba7a32357b80135b0c33cca56cccfb708c1e23d2f8aabd3bd8acc8a95",
+      "skillPath": "skills/threejs-geometry/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-image-generator": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "fe34ffbd6febb0d8aa3d5d709443df9201c30ffba4499b0cd5ea61c580c1d67f",
+      "skillPath": "skills/threejs-image-generator/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-interaction": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "160f06e61488f74734eaf75ef51e8a55624777e3ffa3d6a0fd4f325813ceff87",
+      "skillPath": "skills/threejs-interaction/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-lighting": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "025264a0e58480fe4a573391d8e7cba119f45ea1a35643a8d938fa44cc8df42e",
+      "skillPath": "skills/threejs-lighting/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-loaders": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "9947526431eff5a4e0b3f813ad1c701daf50cbdfeb3c50d116af697e87e8bdbd",
+      "skillPath": "skills/threejs-loaders/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-materials": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "138b23dd0b365bc6ee2f20eebcf1fcfb426b6acaeeda18c57c88039f8628d9aa",
+      "skillPath": "skills/threejs-materials/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-performance": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "edc078cf2cb729eb4a808ee3c202f4bdbda40a0beb6e34f2cf7b1f5003f11783",
+      "skillPath": "skills/threejs-performance/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-postprocessing": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "d64cfe3bd54fe32a7267aa833bdfb320504747576ddc96500e44767792720e86",
+      "skillPath": "skills/threejs-postprocessing/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-qa-release": {
+      "commit": "04a71a7ceac0e144a7977f9e60df1cb7520bf5b4",
+      "computedHash": "1bb58c2292f2ae4e5a3f0551296fd08f1c032aa6c5089a8a5167c7b51ceb414c",
+      "skillPath": "skills/threejs-qa-release/SKILL.md",
+      "source": "majidmanzarpour/threejs-game-skills",
+      "sourceType": "github"
+    },
+    "threejs-react-three-fiber": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "68a27f2c540653a732e8339b35a51d135fc26acbd9a4258e02cc301e2290f594",
+      "skillPath": "skills/threejs-react-three-fiber/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-shaders": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "4ba49c86b4233fb1fb4321509fd7baefaf05fa139c6ce6090a8ef5096616f38d",
+      "skillPath": "skills/threejs-shaders/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-textures": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "c9d53239206d8d152de16bfa630760f289616c86c43b47e94599be3b19c32d05",
+      "skillPath": "skills/threejs-textures/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "web-game-assets": {
+      "commit": "d709440506d188be1443589f81a11c059f7dc676",
+      "computedHash": "0892c1de79f23eccf2851caa34a437e84829a078ba1ce90661249e66a88235c5",
+      "skillPath": "skills/web-game-assets/SKILL.md",
+      "source": "Playgama/gamedev-skills",
+      "sourceType": "github"
+    },
+    "web-game-performance": {
+      "commit": "d709440506d188be1443589f81a11c059f7dc676",
+      "computedHash": "62a4b6741ea8f6b55b152eda838b4c19265ef5781f0aa4d2912d5bdba492ea23",
+      "skillPath": "skills/web-game-performance/SKILL.md",
+      "source": "Playgama/gamedev-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

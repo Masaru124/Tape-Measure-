@@ -1,0 +1,21 @@
+{
+  "name": "tape-measure-snap",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Tape Measure Snap - Kitchen Counter vertical slice for YouTube Playables",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "three": "0.186.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.186.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  }
+}

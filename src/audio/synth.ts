@@ -1,0 +1,242 @@
+/**
+ * Procedural Web Audio synthesis — no files, no network.
+ *
+ * Ratchet ticks are distance-driven (one click per 2 cm of unspool) with a
+ * rate cap so a fast extension reads as a metallic zip rather than a buzz.
+ * Snap, clack, latch, failure, pickup and clear cues are small node graphs
+ * built on demand. The master gain is the single mute point used by the
+ * Playables audio-enabled callback.
+ */
+export class AudioSynth {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private muted = false;
+  private tickAccum = 0;
+  private lastTickAt = 0;
+  private readonly masterLevel = 0.52;
+
+  get ready(): boolean {
+    return this.ctx !== null && this.ctx.state === "running";
+  }
+
+  unlock(): void {
+    if (!this.ctx) {
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      try {
+        this.ctx = new Ctor();
+      } catch {
+        return;
+      }
+      const master = this.ctx.createGain();
+      master.gain.value = this.muted ? 0 : this.masterLevel;
+      master.connect(this.ctx.destination);
+      this.master = master;
+
+      const length = Math.floor(this.ctx.sampleRate * 0.4);
+      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buffer;
+    }
+    if (this.ctx.state === "suspended") {
+      void this.ctx.resume().catch(() => undefined);
+    }
+  }
+
+  setMuted(value: boolean): void {
+    this.muted = value;
+    if (this.ctx && this.master) {
+      this.master.gain.setTargetAtTime(value ? 0 : this.masterLevel, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  suspend(): void {
+    if (this.ctx && this.ctx.state === "running") {
+      void this.ctx.suspend().catch(() => undefined);
+    }
+  }
+
+  resume(): void {
+    if (this.ctx && this.ctx.state === "suspended") {
+      void this.ctx.resume().catch(() => undefined);
+    }
+  }
+
+  /** Feed unspool distance; emits ratchet clicks every 2 cm. */
+  ratchet(distance: number): void {
+    if (!this.ctx || this.muted || distance <= 0) return;
+    this.tickAccum += distance;
+    const now = this.ctx.currentTime;
+    if (this.tickAccum < 0.02 || now - this.lastTickAt < 0.035) return;
+    this.tickAccum = 0;
+    this.lastTickAt = now;
+    this.click(0.16 + Math.random() * 0.07);
+  }
+
+  private click(gainValue: number): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 2600 + Math.random() * 900;
+    band.Q.value = 9;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(gainValue, now);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    noise.connect(band).connect(env).connect(master);
+    noise.start(now);
+    noise.stop(now + 0.045);
+
+    const blip = ctx.createOscillator();
+    blip.type = "square";
+    blip.frequency.setValueAtTime(1750 + Math.random() * 300, now);
+    const blipGain = ctx.createGain();
+    blipGain.gain.setValueAtTime(0.028, now);
+    blipGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+    blip.connect(blipGain).connect(master);
+    blip.start(now);
+    blip.stop(now + 0.025);
+  }
+
+  /** Release in mid-air: high-tension whip back into the case. */
+  snap(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(1150, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.26);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(5200, now);
+    filter.frequency.exponentialRampToValueAtTime(700, now + 0.26);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.connect(filter).connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.32);
+
+    this.burst(0.09, 1800, 0.09, 0.12);
+  }
+
+  /** Blade seated back in the housing. */
+  clack(): void {
+    this.burst(0.1, 900, 0.055, 0.08);
+    this.ping(720, 0.05, 0.09);
+  }
+
+  /** The tip found a hook: brass clack plus a rising zip. */
+  latch(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime;
+    this.burst(0.12, 2400, 0.06, 0.11);
+    this.ping(1280, 0.12, 0.13);
+    this.ping(1920, 0.09, 0.08);
+
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.22);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.1, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    osc.connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
+  /** Buckled into the hazard. */
+  fail(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(46, now + 0.55);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(180, now + 0.5);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+    osc.connect(filter).connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.62);
+    this.burst(0.16, 420, 0.12, 0.2);
+  }
+
+  landing(): void {
+    this.burst(0.14, 240, 0.09, 0.09);
+  }
+
+  pickup(): void {
+    const base = 880 + Math.random() * 120;
+    this.ping(base, 0.1, 0.1);
+    this.ping(base * 1.5, 0.08, 0.09);
+  }
+
+  clear(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((hz, i) => {
+      const ctx = this.ctx;
+      if (!ctx || this.muted) return;
+      setTimeout(() => this.ping(hz, 0.24, 0.11), i * 105);
+    });
+  }
+
+  private ping(frequency: number, gainValue: number, duration: number): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(frequency, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(gainValue, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  private burst(gainValue: number, frequency: number, duration: number, q: number): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || !this.noiseBuffer || this.muted) return;
+    const now = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = frequency;
+    filter.Q.value = 1 / Math.max(q, 0.001);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(gainValue, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    noise.connect(filter).connect(gain).connect(master);
+    noise.start(now);
+    noise.stop(now + duration + 0.02);
+  }
+}

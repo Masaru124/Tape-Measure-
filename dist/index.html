@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1d150f" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f5c518'/%3E%3Crect x='6' y='11' width='20' height='10' fill='%2322180f'/%3E%3Crect x='22' y='11' width='4' height='10' fill='%23e04a2b'/%3E%3C/svg%3E"
+    />
+    <title>Tape Measure Snap</title>
+    <style>
+      :root {
+        --ink: #22180f;
+        --ink-soft: #4a382a;
+        --cream: #fdf4e3;
+        --tape: #f5c518;
+        --tape-hi: #ffe066;
+        --tape-deep: #b8890a;
+        --danger: #e04a2b;
+        --good: #2f9e6e;
+        --coffee: #4a2a19;
+        --shadow: 0 10px 0 rgba(34, 24, 15, 0.22), 0 24px 60px rgba(34, 24, 15, 0.35);
+        --ui: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+        --mono: "Cascadia Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #1d150f;
+        color: var(--cream);
+        font-family: var(--ui);
+        overscroll-behavior: none;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+      }
+      #scene {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+
+      /* ---------- HUD ---------- */
+      #hud {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0
+          max(16px, env(safe-area-inset-left));
+        opacity: 0;
+        transition: opacity 180ms ease-out;
+      }
+      #hud.on {
+        opacity: 1;
+      }
+      .hud-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 8px;
+        background: rgba(34, 24, 15, 0.82);
+        color: var(--cream);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(253, 244, 227, 0.14);
+      }
+      .tag .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--tape);
+        box-shadow: 0 0 10px var(--tape);
+      }
+      .spacer {
+        flex: 1;
+      }
+      .readout {
+        text-align: right;
+        line-height: 0.86;
+        padding: 8px 12px 9px;
+        border-radius: 10px;
+        background: rgba(34, 24, 15, 0.62);
+        border: 1px solid rgba(253, 244, 227, 0.14);
+        backdrop-filter: blur(6px);
+      }
+      .readout b {
+        display: block;
+        font-family: var(--mono);
+        font-size: clamp(30px, 7vw, 46px);
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        color: var(--cream);
+        text-shadow: 0 3px 0 rgba(34, 24, 15, 0.45);
+      }
+      .readout b small {
+        font-size: 0.42em;
+        letter-spacing: 0.08em;
+        opacity: 0.7;
+        margin-left: 4px;
+      }
+      .readout b #distance {
+        display: inline;
+        font: inherit;
+        letter-spacing: inherit;
+        opacity: 1;
+      }
+      .readout .label {
+        display: block;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: rgba(253, 244, 227, 0.6);
+        margin-top: 6px;
+      }
+      .nuts {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 32px;
+        margin-top: 8px;
+        padding: 0 11px;
+        border-radius: 8px;
+        background: rgba(34, 24, 15, 0.72);
+        border: 1px solid rgba(245, 197, 24, 0.28);
+        font-family: var(--mono);
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--tape-hi);
+      }
+      .nuts i {
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 50%, #22180f 0 25%, #d8a72a 27% 100%);
+        box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.5);
+      }
+
+      #progress {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: rgba(253, 244, 227, 0.12);
+      }
+      #progress-fill {
+        height: 100%;
+        width: 100%;
+        transform-origin: left center;
+        transform: scaleX(0);
+        background: linear-gradient(90deg, var(--tape), #ffdf6e);
+        box-shadow: 0 0 14px rgba(245, 197, 24, 0.6);
+      }
+
+      /* ---------- Blade gauge ---------- */
+      #gauge {
+        position: absolute;
+        left: max(16px, env(safe-area-inset-left));
+        bottom: max(18px, env(safe-area-inset-bottom));
+        width: min(46vw, 290px);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 160ms;
+      }
+      #gauge.on {
+        opacity: 1;
+      }
+      .gauge-label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 9px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: rgba(253, 244, 227, 0.72);
+        margin-bottom: 6px;
+      }
+      .gauge-label b {
+        color: var(--tape-hi);
+        font-family: var(--mono);
+        letter-spacing: 0.04em;
+      }
+      #gauge-track {
+        position: relative;
+        height: 10px;
+        border-radius: 5px;
+        background: rgba(34, 24, 15, 0.66);
+        border: 1px solid rgba(253, 244, 227, 0.18);
+        overflow: hidden;
+      }
+      #gauge-safe {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 68.7%;
+        background: repeating-linear-gradient(
+          -45deg,
+          rgba(245, 197, 24, 0.9) 0 5px,
+          rgba(245, 197, 24, 0.55) 5px 10px
+        );
+      }
+      #gauge-danger {
+        position: absolute;
+        inset: 0 0 0 68.7%;
+        background: repeating-linear-gradient(
+          -45deg,
+          rgba(224, 74, 43, 0.9) 0 5px,
+          rgba(224, 74, 43, 0.45) 5px 10px
+        );
+      }
+      #gauge-fill {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 100%;
+        transform: scaleX(0);
+        transform-origin: left center;
+        background: linear-gradient(90deg, #fff4c4, #ffffff);
+        border-right: 2px solid var(--ink);
+        box-shadow: 0 0 12px rgba(255, 240, 180, 0.9);
+      }
+      #gauge.danger #gauge-track {
+        border-color: var(--danger);
+        box-shadow: 0 0 18px rgba(224, 74, 43, 0.55);
+      }
+
+      /* ---------- Toast / latch prompt ---------- */
+      #toast {
+        position: absolute;
+        left: 50%;
+        bottom: 19vh;
+        transform: translate(-50%, 10px);
+        padding: 9px 16px;
+        border-radius: 8px;
+        background: rgba(34, 24, 15, 0.9);
+        border: 1px solid rgba(245, 197, 24, 0.4);
+        color: var(--cream);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 140ms, transform 140ms;
+        pointer-events: none;
+      }
+      #toast.on {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      #toast.danger {
+        border-color: rgba(224, 74, 43, 0.7);
+        color: #ffd6c8;
+      }
+      #toast.good {
+        border-color: rgba(245, 197, 24, 0.7);
+        color: var(--tape-hi);
+      }
+
+      /* ---------- Overlays ---------- */
+      .overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 24px;
+        background: radial-gradient(
+          ellipse at 50% 42%,
+          rgba(29, 21, 15, 0.38) 0%,
+          rgba(29, 21, 15, 0.86) 72%,
+          rgba(29, 21, 15, 0.96) 100%
+        );
+        text-align: center;
+        transition: opacity 220ms ease-out;
+        z-index: 5;
+      }
+      .overlay.hidden {
+        opacity: 0;
+        pointer-events: none;
+        visibility: hidden;
+        transition: opacity 180ms ease-out, visibility 0s linear 200ms;
+      }
+      .overlay.hidden * {
+        pointer-events: none !important;
+      }
+      .zone-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 10px;
+        letter-spacing: 0.26em;
+        text-transform: uppercase;
+        color: var(--tape-hi);
+        padding: 7px 12px;
+        border: 1px solid rgba(245, 197, 24, 0.36);
+        border-radius: 6px;
+        background: rgba(245, 197, 24, 0.08);
+      }
+      h1.title {
+        margin: 0;
+        font-size: clamp(44px, 11vw, 104px);
+        line-height: 0.82;
+        font-weight: 800;
+        letter-spacing: -0.055em;
+        text-transform: uppercase;
+        color: var(--cream);
+        text-shadow: 0 8px 0 rgba(0, 0, 0, 0.28);
+      }
+      h1.title span {
+        display: block;
+      }
+      h1.title em {
+        font-style: normal;
+        color: var(--tape);
+        position: relative;
+        display: inline-block;
+      }
+      h1.title em::after {
+        content: "";
+        position: absolute;
+        left: -2%;
+        right: -2%;
+        bottom: 4%;
+        height: 6%;
+        background: repeating-linear-gradient(
+          90deg,
+          rgba(34, 24, 15, 0.45) 0 2px,
+          transparent 2px 8px
+        );
+        opacity: 0.8;
+      }
+      .sub {
+        max-width: 430px;
+        margin: 0;
+        font-size: clamp(13px, 3.4vw, 16px);
+        line-height: 1.5;
+        color: rgba(253, 244, 227, 0.78);
+      }
+      .sub b {
+        color: var(--tape-hi);
+        font-weight: 700;
+      }
+      .rule {
+        width: min(78vw, 360px);
+        height: 2px;
+        background: repeating-linear-gradient(
+          90deg,
+          rgba(253, 244, 227, 0.5) 0 1px,
+          transparent 1px 7px
+        );
+        opacity: 0.55;
+      }
+      .btn {
+        pointer-events: auto;
+        appearance: none;
+        border: 0;
+        min-height: 58px;
+        padding: 0 30px;
+        border-radius: 12px;
+        background: linear-gradient(180deg, var(--tape-hi), var(--tape) 46%, var(--tape-deep));
+        color: #2b1f10;
+        font-family: var(--ui);
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        box-shadow: 0 6px 0 rgba(120, 86, 0, 0.9), 0 16px 32px rgba(0, 0, 0, 0.4);
+        cursor: pointer;
+        transition: transform 80ms;
+      }
+      .btn:active {
+        transform: translateY(4px);
+        box-shadow: 0 2px 0 rgba(120, 86, 0, 0.9), 0 8px 18px rgba(0, 0, 0, 0.4);
+      }
+      .btn.ghost {
+        min-height: 48px;
+        background: rgba(253, 244, 227, 0.08);
+        color: var(--cream);
+        border: 1px solid rgba(253, 244, 227, 0.28);
+        box-shadow: none;
+        font-size: 12px;
+      }
+      .btn.ghost:active {
+        transform: none;
+        background: rgba(253, 244, 227, 0.16);
+      }
+      .btn.revive {
+        background: linear-gradient(180deg, #ffe9a3, #f1b319 46%, #a8790a);
+        padding-left: 20px;
+        padding-right: 20px;
+        display: inline-flex;
+        align-items: center;
+        gap: 11px;
+      }
+      .ad-badge {
+        display: inline-block;
+        padding: 3px 6px;
+        border-radius: 4px;
+        background: #22180f;
+        color: var(--tape-hi);
+        font-size: 9px;
+        letter-spacing: 0.12em;
+        font-weight: 800;
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+      .stat-row {
+        display: flex;
+        gap: 26px;
+        margin-top: 2px;
+      }
+      .stat {
+        min-width: 88px;
+      }
+      .stat b {
+        display: block;
+        font-family: var(--mono);
+        font-size: 26px;
+        line-height: 1;
+        color: var(--cream);
+      }
+      .stat span {
+        display: block;
+        margin-top: 5px;
+        font-size: 9px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: rgba(253, 244, 227, 0.74);
+      }
+      .stamp {
+        font-size: clamp(40px, 10vw, 76px);
+        font-weight: 800;
+        letter-spacing: -0.04em;
+        line-height: 0.9;
+        text-transform: uppercase;
+        color: #ffb7a3;
+        text-shadow: 0 6px 0 rgba(0, 0, 0, 0.3);
+        transform: rotate(-3deg);
+      }
+      .death-line {
+        margin: 0;
+        max-width: 360px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: rgba(253, 244, 227, 0.72);
+      }
+      .tiny {
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: rgba(253, 244, 227, 0.42);
+      }
+      .cleared h1 {
+        font-size: clamp(38px, 9vw, 74px);
+        margin: 0;
+        line-height: 0.9;
+        text-transform: uppercase;
+        letter-spacing: -0.04em;
+      }
+      .cleared h1 em {
+        color: var(--tape);
+        font-style: normal;
+      }
+      .footer-note {
+        position: absolute;
+        bottom: max(14px, env(safe-area-inset-bottom));
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 9px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: rgba(253, 244, 227, 0.3);
+        pointer-events: none;
+      }
+      #ad-overlay {
+        z-index: 8;
+        background: rgba(15, 10, 7, 0.92);
+      }
+      .ring {
+        position: relative;
+        width: 96px;
+        height: 96px;
+        border-radius: 50%;
+        background: conic-gradient(var(--tape) 0deg, var(--tape) 0deg, rgba(255, 255, 255, 0.08) 0deg);
+        display: grid;
+        place-items: center;
+      }
+      .ring::before {
+        content: "";
+        position: absolute;
+        inset: 9px;
+        border-radius: 50%;
+        background: #17100b;
+      }
+      .ring span {
+        position: relative;
+        font-family: var(--mono);
+        font-size: 26px;
+        font-weight: 700;
+        color: var(--tape-hi);
+      }
+      @media (max-width: 520px) {
+        .readout b {
+          font-size: 34px;
+        }
+        .stat-row {
+          gap: 16px;
+        }
+        .overlay {
+          gap: 14px;
+        }
+      }
+      @media (max-height: 480px) and (orientation: landscape) {
+        .overlay {
+          gap: 8px;
+        }
+        h1.title {
+          font-size: 42px;
+        }
+        .sub {
+          font-size: 12px;
+        }
+        .btn {
+          min-height: 46px;
+        }
+        .footer-note {
+          display: none;
+        }
+      }
+    </style>
+    <script type="module" crossorigin src="./assets/index-BH6Zo8a7.js"></script>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene" aria-label="Tape Measure Snap game canvas"></canvas>
+
+      <div id="hud">
+        <div id="progress"><div id="progress-fill"></div></div>
+        <div class="hud-row">
+          <div>
+            <div class="tag"><span class="dot"></span> Kitchen Counter</div>
+            <div class="nuts"><i></i><span id="nut-count">0</span></div>
+          </div>
+          <div class="spacer"></div>
+          <div class="readout">
+            <b><span id="distance">0</span><small>m</small></b>
+            <span class="label">of 150 m</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="gauge">
+        <div class="gauge-label">
+          <span>Blade standout</span>
+          <b><span id="blade-mm">0</span> / 1800 mm</b>
+        </div>
+        <div id="gauge-track">
+          <div id="gauge-safe"></div>
+          <div id="gauge-danger"></div>
+          <div id="gauge-fill"></div>
+        </div>
+      </div>
+
+      <div id="toast"></div>
+
+      <section id="title" class="overlay">
+        <div class="zone-label">Zone 01 &middot; Vertical Slice</div>
+        <h1 class="title"><span>Tape</span><span>Measure</span><em>Snap</em></h1>
+        <p class="sub">
+          Hold to unspool the steel blade. <b>Release</b> to hook a screw and sling
+          yourself across. Hold too long and it buckles into the coffee.
+        </p>
+        <button id="start-btn" class="btn" type="button">Tap &amp; hold to play</button>
+        <div class="tiny">Best <span id="best-distance">0</span> m &middot; <span id="total-nuts">0</span> nuts</div>
+        <div class="footer-note">No downloads &middot; procedural steel &middot; touch first</div>
+      </section>
+
+      <section id="dead" class="overlay hidden">
+        <div class="stamp">Buckled</div>
+        <p class="death-line" id="death-line">The blade dove past its standout limit and folded into the coffee.</p>
+        <div class="stat-row">
+          <div class="stat"><b id="dead-distance">0</b><span>metres</span></div>
+          <div class="stat"><b id="dead-nuts">0</b><span>nuts</span></div>
+        </div>
+        <div class="stack">
+          <button id="revive-btn" class="btn revive" type="button">
+            <span class="ad-badge">AD</span> Reinforce &amp; continue
+          </button>
+          <button id="restart-btn" class="btn ghost" type="button">Run it back</button>
+        </div>
+      </section>
+
+      <section id="clear" class="overlay hidden cleared">
+        <div class="zone-label">Zone cleared</div>
+        <h1>Kitchen<br /><em>Cleared</em></h1>
+        <p class="sub">
+          150 metres of counter, one honest steel blade. The Garage is next &mdash; after
+          your playtest notes.
+        </p>
+        <div class="stat-row">
+          <div class="stat"><b id="clear-distance">150</b><span>metres</span></div>
+          <div class="stat"><b id="clear-nuts">0</b><span>nuts</span></div>
+          <div class="stat"><b id="clear-jumps">0</b><span>hooks</span></div>
+        </div>
+        <button id="again-btn" class="btn" type="button">Run it back</button>
+      </section>
+
+      <section id="ad-overlay" class="overlay hidden">
+        <div class="zone-label">Sponsored break</div>
+        <div class="ring"><span id="ad-count">3</span></div>
+        <p class="sub">Reinforcing the blade&hellip;</p>
+        <div class="tiny">Reward unlocks when the ad finishes</div>
+      </section>
+    </div>
+  </body>
+</html>

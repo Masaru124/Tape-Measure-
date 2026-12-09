@@ -1,0 +1,344 @@
+{
+  "startedAt": "2026-12-09T13:07:55.774Z",
+  "bundle": {
+    "jsGzip": 148498,
+    "totalGzip": 152844,
+    "totalRaw": 602166,
+    "files": [
+      {
+        "file": "dist/assets/index-B0xQxqzF.js",
+        "raw": 583376,
+        "gzip": 148498
+      },
+      {
+        "file": "dist/index.html",
+        "raw": 18790,
+        "gzip": 4346
+      }
+    ]
+  },
+  "errors": [],
+  "externalRequests": [],
+  "requests": [
+    "http://127.0.0.1:4173/?test=1",
+    "http://127.0.0.1:4173/assets/index-B0xQxqzF.js"
+  ],
+  "checks": [
+    {
+      "name": "title state is interactive",
+      "ok": true
+    },
+    {
+      "name": "test hooks available with ?test=1",
+      "ok": true
+    },
+    {
+      "name": "canvas renders non-blank pixels",
+      "ok": true,
+      "detail": "variance 2764.2, 116 colour buckets"
+    },
+    {
+      "name": "run starts at the counter edge",
+      "ok": true,
+      "detail": "x 1.78"
+    },
+    {
+      "name": "pointer hold unspools the blade",
+      "ok": true,
+      "detail": "1.12 m"
+    },
+    {
+      "name": "blade stays inside the anchor ring before release",
+      "ok": true,
+      "detail": "0.288 m from anchor"
+    },
+    {
+      "name": "U-channel is still stiff inside standout",
+      "ok": true,
+      "detail": "buckle 0"
+    },
+    {
+      "name": "release on the anchor slingshots the case",
+      "ok": true,
+      "detail": "jump 6.35 m, distance 18 m"
+    },
+    {
+      "name": "distance score advances",
+      "ok": true,
+      "detail": "18 m"
+    },
+    {
+      "name": "blade flattens and buckles past standout",
+      "ok": true,
+      "detail": "buckle 0.38 at 2.11 m"
+    },
+    {
+      "name": "over-extension ends the run in the coffee hazard",
+      "ok": true,
+      "detail": "tip y -0.57"
+    },
+    {
+      "name": "death overlay appears",
+      "ok": true
+    },
+    {
+      "name": "restart returns to a fresh run",
+      "ok": true
+    },
+    {
+      "name": "touch hold unspools the blade",
+      "ok": true,
+      "detail": "0.25 m"
+    },
+    {
+      "name": "touch release is received",
+      "ok": true,
+      "detail": "mode retracting"
+    },
+    {
+      "name": "mobile canvas renders non-blank pixels",
+      "ok": true,
+      "detail": "variance 2147.8"
+    },
+    {
+      "name": "mobile viewport has no runtime errors",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "name": "production bundle exists",
+      "ok": true
+    },
+    {
+      "name": "gzipped initial bundle under 3 MB",
+      "ok": true,
+      "detail": "149.3 KB gzip (145.0 KB JS), 0.57 MB raw"
+    },
+    {
+      "name": "no external script or font tags",
+      "ok": true
+    },
+    {
+      "name": "zero external network requests",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "name": "zero console / page / network errors",
+      "ok": true,
+      "detail": "none"
+    }
+  ],
+  "snapshots": {
+    "title": {
+      "state": "title",
+      "holding": false,
+      "distance": 0,
+      "nuts": 0,
+      "jumps": 0,
+      "latchable": false,
+      "anchorDistance": 1.400471352795194,
+      "playerX": 1.7799999999999994,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 0,
+        "mode": "idle",
+        "buckle": 0,
+        "tipX": 1.9500999999999993,
+        "tipY": 0.2599999999999946
+      }
+    },
+    "pixels": {
+      "variance": 2764.226657525669,
+      "distinct": 116,
+      "nonBlank": true
+    },
+    "started": {
+      "state": "playing",
+      "holding": false,
+      "distance": 0,
+      "nuts": 0,
+      "jumps": 0,
+      "latchable": false,
+      "anchorDistance": 1.400471352795194,
+      "playerX": 1.7799999999999994,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 0,
+        "mode": "idle",
+        "buckle": 0,
+        "tipX": 1.9500999999999993,
+        "tipY": 0.2599999999999946
+      }
+    },
+    "probe": {
+      "state": "playing",
+      "holding": true,
+      "distance": 0,
+      "nuts": 0,
+      "jumps": 0,
+      "latchable": false,
+      "anchorDistance": 1.367965473943418,
+      "playerX": 1.7799999999999994,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 0.032619466666666666,
+        "mode": "extending",
+        "buckle": 0,
+        "tipX": 1.9826194666657164,
+        "tipY": 0.25999981300428643
+      }
+    },
+    "extended": {
+      "state": "playing",
+      "holding": true,
+      "distance": 0,
+      "nuts": 0,
+      "jumps": 0,
+      "latchable": true,
+      "anchorDistance": 0.2880494790550585,
+      "playerX": 1.7799999999999994,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 1.1159362666666666,
+        "mode": "extending",
+        "buckle": 0,
+        "tipX": 3.0658917663338228,
+        "tipY": 0.25251301286693495
+      }
+    },
+    "landed": {
+      "state": "playing",
+      "holding": false,
+      "distance": 18.285526632890104,
+      "nuts": 1,
+      "jumps": 1,
+      "latchable": false,
+      "anchorDistance": 1.8008997778888187,
+      "playerX": 6.351381658222525,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 0,
+        "mode": "idle",
+        "buckle": 0,
+        "tipX": 6.521481658222525,
+        "tipY": 0.2599999999999946
+      }
+    },
+    "rehold": {
+      "state": "playing",
+      "holding": true,
+      "distance": 18.285526632890104,
+      "nuts": 1,
+      "jumps": 1,
+      "latchable": false,
+      "anchorDistance": 1.6941893077205548,
+      "playerX": 6.351381658222525,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 0.10687324799899142,
+        "mode": "extending",
+        "buckle": 0,
+        "tipX": 6.628254905862992,
+        "tipY": 0.2599934232988527
+      }
+    },
+    "buckling": {
+      "state": "playing",
+      "holding": true,
+      "distance": 18.285526632890104,
+      "nuts": 1,
+      "jumps": 1,
+      "latchable": false,
+      "anchorDistance": 0.38466244744038774,
+      "playerX": 6.351381658222525,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 2.1141799146647626,
+        "mode": "extending",
+        "buckle": 0.3831462373960519,
+        "tipX": 8.558623874196227,
+        "tipY": -0.10278924919936622
+      }
+    },
+    "dead": {
+      "state": "dead",
+      "holding": false,
+      "distance": 18.285526632890104,
+      "nuts": 1,
+      "jumps": 1,
+      "latchable": false,
+      "anchorDistance": 0.8320587447451493,
+      "playerX": 6.351381658222525,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 2.526179914664761,
+        "mode": "extending",
+        "buckle": 0.885585261786294,
+        "tipX": 8.631896436406015,
+        "tipY": -0.5719471013201172
+      }
+    },
+    "restarted": {
+      "state": "playing",
+      "holding": false,
+      "distance": 0,
+      "nuts": 0,
+      "jumps": 0,
+      "latchable": false,
+      "anchorDistance": 1.400471352795194,
+      "playerX": 1.7799999999999994,
+      "playerY": 0.18,
+      "fpsBudget": 0,
+      "blade": {
+        "length": 0,
+        "mode": "idle",
+        "buckle": 0,
+        "tipX": 1.9500999999999993,
+        "tipY": 0.2599999999999946
+      }
+    },
+    "touchHeld": {
+      "state": "playing",
+      "holding": true,
+      "distance": 0,
+      "nuts": 0,
+      "jumps": 0,
+      "latchable": false,
+      "anchorDistance": 1.1490591803170973,
+      "playerX": 1.7799999999999994,
+      "playerY": 0.18,
+      "fpsBudget": 60,
+      "blade": {
+        "length": 0.2516402720007065,
+        "mode": "extending",
+        "buckle": 0,
+        "tipX": 2.201640246054438,
+        "tipY": 0.2599141497646659
+      }
+    },
+    "mobilePixels": {
+      "variance": 2147.8039713792386,
+      "distinct": 106,
+      "nonBlank": true
+    }
+  },
+  "screenshots": [
+    "artifacts/01-title.png",
+    "artifacts/02-blade-extended.png",
+    "artifacts/03-flight.png",
+    "artifacts/04-landed.png",
+    "artifacts/05-buckling.png",
+    "artifacts/06-death.png",
+    "artifacts/07-mobile.png"
+  ],
+  "ok": true
+}
