@@ -6,7 +6,8 @@
   "description": "Tape Measure Snap - Kitchen Counter vertical slice for YouTube Playables",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
+    "build": "node ./node_modules/typescript/bin/tsc --noEmit && node ./node_modules/vite/bin/vite.js build",
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "smoke": "node scripts/smoke.mjs"
   },
