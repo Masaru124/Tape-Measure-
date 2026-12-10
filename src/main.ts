@@ -1,42 +1,34 @@
 import * as THREE from "three";
-import { LevelGenerator, ZONE_METRES, METRES_PER_UNIT, type Platform } from "./level/generator";
-import { BladeSolver, STANDOUT, MAX_EXTENSION, type BladeMode } from "./physics/bladeSolver";
-import { BladeMesh } from "./render/bladeMesh";
-import { createRulerTexture } from "./render/rulerTexture";
-import { Kitchen, createTapeCase, PLAYER_Y, MOUTH_X, MOUTH_Y, type TapeCase } from "./render/environment";
-import { AudioSynth } from "./audio/synth";
-import { PlayablesSDK } from "./sdk/youtube";
+import { FIXED_STEP, FixedStepLoop } from "./core/loop.ts";
+import { hashSeed } from "./core/rng.ts";
+import { MOUTH_X, MOUTH_Y, PLAYER_Y, ZONE_METRES } from "./sim/constants.ts";
+import { Run, type DeathInfo } from "./sim/run.ts";
+import { BladeMesh } from "./render/bladeMesh.ts";
+import { createRulerTexture } from "./render/rulerTexture.ts";
+import { Kitchen, createTapeCase, type TapeCase } from "./render/environment.ts";
+import { StabilityArc } from "./render/stabilityArc.ts";
+import { Sponge } from "./render/sponge.ts";
+import { createBackdrop, type Backdrop, type TierWeights } from "./render/backdrop.ts";
+import { AudioSynth } from "./audio/synth.ts";
+import { YouTubePlatform } from "./platform/youtube.ts";
+import { Ads } from "./platform/ads.ts";
+import { SaveStore } from "./platform/save.ts";
+import { Screens } from "./ui/screens.ts";
+import { Hud } from "./ui/hud.ts";
 
-type GameState = "title" | "playing" | "flying" | "dead" | "cleared" | "ad";
+type GameState = "title" | "run" | "dead" | "cleared";
 
-const LATCH_RADIUS = 0.34;
-const FAIL_TIP_Y = -0.52;
-const STAND_BACK = 0.42;
+const MAX_DELTA = 0.05;
+const CALM: TierWeights = [1, 0, 0];
 
-interface Profile {
-  best: number;
-  nuts: number;
-  runs: number;
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
 }
 
-interface TestSnapshot {
-  state: GameState;
-  holding: boolean;
-  distance: number;
-  nuts: number;
-  jumps: number;
-  latchable: boolean;
-  anchorDistance: number;
-  playerX: number;
-  playerY: number;
-  fpsBudget: number;
-  blade: { length: number; mode: BladeMode; buckle: number; tipX: number; tipY: number };
-}
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(`Missing DOM element #${id}`);
-  return node as T;
+/** Phones and small windows pay for pixels they cannot show. */
+function pixelRatioCap(): number {
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  return Math.min(window.devicePixelRatio || 1, coarse || window.innerWidth < 900 ? 1.5 : 2);
 }
 
 class Game {
@@ -46,23 +38,36 @@ class Game {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly timer = new THREE.Timer();
   private readonly kitchen: Kitchen;
-  private readonly audio = new AudioSynth();
-  private readonly sdk = new PlayablesSDK();
-
-  private level = new LevelGenerator();
-  private readonly solver = new BladeSolver();
   private readonly blade: BladeMesh;
   private readonly player: TapeCase;
   private readonly shadow: THREE.Mesh;
+  private readonly arc = new StabilityArc();
+  private readonly sponge = new Sponge();
+  private readonly backdrop: Backdrop;
+  private readonly audio = new AudioSynth();
+  private readonly yt = new YouTubePlatform();
+  private readonly ads: Ads;
+  private readonly save: SaveStore;
+  private readonly screens = new Screens();
+  private readonly hud = new Hud();
+  private readonly loop = new FixedStepLoop();
+  private readonly dateSeed = hashSeed(new Date().toISOString().slice(0, 10));
 
+  private run: Run;
   private state: GameState = "title";
-  private holding = false;
+  private pointerId: number | null = null;
   private paused = false;
-  private playerX = 0;
-  private playerY = PLAYER_Y;
-  private startX = 0;
-  private currentPlatform: Platform;
+  private adBusy = false;
+  private runs = 0;
+  private firstFrame = false;
+  private deathDelay = -1;
+  private resultsShown = false;
+  private nutsBankedFromRun = 0;
   private builtCount = 0;
+
+  private readonly frameSamples = new Float32Array(240);
+  private frameSampleCount = 0;
+  private frameSampleCursor = 0;
 
   private clock = 0;
   private trauma = 0;
@@ -70,156 +75,103 @@ class Game {
   private squash = 0;
   private squashVelocity = 0;
 
-  private flightT = 0;
-  private flightDur = 0.6;
-  private flightFromX = 0;
-  private flightToX = 0;
-  private nextPlatform: Platform | null = null;
-
-  private distance = 0;
-  private nutsRun = 0;
-  private jumps = 0;
-  private gameOvers = 0;
-  private profile: Profile = { best: 0, nuts: 0, runs: 0 };
-
-  private toastTimer = 0;
-  private deathTimer = -1;
-  private adBusy = false;
-  private adDone = false;
-  private adOutcome: "completed" | "skipped" | "unavailable" | null = null;
-  private adStart = 0;
-  private nutsBase = 0;
-
-  private lastUiMetres = -1;
-  private lastUiNuts = -1;
-  private lastUiMm = -1;
-
-  private firstFrame = false;
-  private lastFrameTime = 0;
-  private readonly coarsePointer = matchMedia("(pointer: coarse)").matches;
-
-  private readonly ui = {
-    hud: el("hud"),
-    gauge: el("gauge"),
-    gaugeFill: el("gauge-fill"),
-    bladeMm: el("blade-mm"),
-    distance: el("distance"),
-    nutCount: el("nut-count"),
-    progress: el("progress-fill"),
-    toast: el("toast"),
-    title: el("title"),
-    dead: el("dead"),
-    clear: el("clear"),
-    ad: el("ad-overlay"),
-    adCount: el("ad-count"),
-    ring: document.querySelector<HTMLElement>("#ad-overlay .ring"),
-    deadLine: el("death-line"),
-    deadDistance: el("dead-distance"),
-    deadNuts: el("dead-nuts"),
-    clearNuts: el("clear-nuts"),
-    clearJumps: el("clear-jumps"),
-    best: el("best-distance"),
-    totalNuts: el("total-nuts"),
-    startBtn: el("start-btn"),
-    reviveBtn: el("revive-btn"),
-    restartBtn: el("restart-btn"),
-    againBtn: el("again-btn"),
-  };
-
   constructor() {
-    this.canvas = el<HTMLCanvasElement>("scene");
+    this.canvas = this.el<HTMLCanvasElement>("scene");
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: "high-performance",
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(pixelRatioCap());
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
 
     this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 90);
-    this.camera.position.set(-1.4, 2.0, 6.3);
-
+    this.ads = new Ads(this.yt);
+    this.save = new SaveStore(this.yt);
+    this.run = new Run(this.seedFor(0));
     this.kitchen = new Kitchen(this.scene, this.renderer);
-    this.blade = new BladeMesh(this.solver, createRulerTexture());
-    this.scene.add(this.blade.group);
+    this.backdrop = createBackdrop(this.scene);
+    this.blade = new BladeMesh(this.run.blade, createRulerTexture());
     this.player = createTapeCase();
-    this.scene.add(this.player.group);
     this.shadow = this.kitchen.createShadow();
-    this.scene.add(this.shadow);
+    this.scene.add(this.blade.group, this.player.group, this.shadow, this.arc.group, this.sponge.group);
 
+    this.camera.position.set(-1.4, 2.0, 6.3);
     this.timer.connect(document);
-    this.currentPlatform = this.level.platforms[0];
-    this.resetWorld();
+    this.addLevelPlatforms();
+    this.syncVisuals(1 / 60, 0);
+    this.updateCamera(1 / 60);
 
     this.bindInput();
-    this.bindSdk();
-    this.bindButtons();
-    this.loadProfile();
-    this.updateHud(true);
+    this.bindPlatform();
+    this.bindScreens();
+    this.exposeTestHooks();
+
+    this.screens.showTitle();
+    this.audio.setMuted(!this.yt.isAudioEnabled());
+    this.yt.onAudioEnabledChange((enabled) => this.audio.setMuted(!enabled));
+
+    void this.save.ready().then(() => {
+      this.runs = Math.max(this.runs, this.save.data.runs);
+      this.screens.setBest(this.save.data.best, this.save.data.nuts);
+    });
 
     window.addEventListener("resize", this.onResize);
+    document.addEventListener("visibilitychange", this.onVisibility);
     this.renderer.setAnimationLoop(this.frame);
-    this.exposeTestHooks();
   }
 
-  // ---------------------------------------------------------------- lifecycle
-
-  private bindSdk(): void {
-    this.sdk.onPause(() => {
-      this.paused = true;
-      this.holding = false;
-      this.audio.suspend();
-    });
-    this.sdk.onResume(() => {
-      this.paused = false;
-      this.audio.resume();
-      this.timer.reset();
-    });
-    this.sdk.onAudioEnabledChange((enabled) => {
-      this.audio.setMuted(!enabled);
-    });
+  private el<T extends HTMLElement>(id: string): T {
+    const node = document.getElementById(id);
+    if (!node) throw new Error(`Missing DOM element #${id}`);
+    return node as T;
   }
 
-  private bindButtons(): void {
-    this.ui.startBtn.addEventListener("click", () => {
-      this.audio.unlock();
-      if (this.state === "title") this.beginRun();
-    });
-    this.ui.restartBtn.addEventListener("click", () => this.beginRun());
-    this.ui.againBtn.addEventListener("click", () => this.beginRun());
-    this.ui.reviveBtn.addEventListener("click", () => void this.runRewardedAd());
+  // ------------------------------------------------------------- lifecycle
+
+  private bindPlatform(): void {
+    this.yt.onPause(() => this.pause());
+    this.yt.onResume(() => this.resume());
+  }
+
+  private bindScreens(): void {
+    this.screens.onStart(() => this.startFromTitle());
+    this.screens.onRestart(() => void this.restartRun());
+    this.screens.onAgain(() => this.beginRun());
+    this.screens.onRevive(() => void this.reviveRun());
   }
 
   private bindInput(): void {
     window.addEventListener("pointerdown", this.onPointerDown, { passive: false });
     window.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("pointercancel", this.onPointerUp);
-    window.addEventListener("blur", this.onPointerUp);
+    window.addEventListener("blur", this.onBlur);
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     this.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
-  private readonly onResize = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(w, h, false);
-  };
-
   private readonly onPointerDown = (event: PointerEvent): void => {
+    if (this.paused || this.adBusy) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (event.target instanceof Element && event.target.closest("button")) return;
+    if (this.pointerId !== null) return;
     event.preventDefault();
+    this.pointerId = event.pointerId;
     this.pressInput();
   };
 
-  private readonly onPointerUp = (): void => {
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    if (this.pointerId !== null && event.pointerId !== this.pointerId) return;
+    this.pointerId = null;
+    this.releaseInput();
+  };
+
+  private readonly onBlur = (): void => {
+    this.pointerId = null;
     this.releaseInput();
   };
 
@@ -228,7 +180,8 @@ class Game {
       event.preventDefault();
       if (!event.repeat) this.pressInput();
     } else if (event.code === "KeyR" && (this.state === "dead" || this.state === "cleared")) {
-      this.beginRun();
+      if (this.state === "dead") void this.restartRun();
+      else this.beginRun();
     }
   };
 
@@ -236,423 +189,343 @@ class Game {
     if (event.code === "Space") this.releaseInput();
   };
 
+  private readonly onVisibility = (): void => {
+    if (document.hidden) this.pause();
+    else this.resume();
+  };
+
+  private readonly onResize = (): void => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(pixelRatioCap());
+    this.renderer.setSize(w, h, false);
+  };
+
+  private pause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    this.pointerId = null;
+    this.audio.suspend();
+    this.renderer.setAnimationLoop(null);
+  }
+
+  private resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.loop.reset();
+    this.timer.reset();
+    this.audio.resume();
+    this.renderer.setAnimationLoop(this.frame);
+  }
+
+  private ensureRunning(): void {
+    if (this.paused) this.resume();
+  }
+
+  // ------------------------------------------------------------------ input
+
   private pressInput(): void {
+    if (this.paused || this.adBusy) return;
     this.audio.unlock();
-    if (this.adBusy) return;
     if (this.state === "title") {
-      this.beginRun();
+      this.startFromTitle();
       return;
     }
-    if (this.state !== "playing" || this.holding) return;
-    this.holding = true;
-    this.solver.press();
-    this.hideToast();
+    if (this.state === "run") this.run.press();
   }
 
   private releaseInput(): void {
-    if (!this.holding) return;
-    this.holding = false;
-    if (this.state !== "playing") return;
-    this.tryHook();
+    if (this.state === "run") this.run.release();
   }
 
-  // ------------------------------------------------------------------- state
-
-  private resetWorld(): void {
-    this.kitchen.clear();
-    this.level = new LevelGenerator();
-    this.currentPlatform = this.level.platforms[0];
-    this.startX = this.currentPlatform.endX - STAND_BACK;
-    this.playerX = this.startX;
-    this.playerY = PLAYER_Y;
-    this.builtCount = 0;
-    this.solver.reset();
-    this.holding = false;
-    this.flightT = 0;
-    this.nextPlatform = null;
-    this.distance = 0;
-    this.nutsRun = 0;
-    this.jumps = 0;
-    this.hitStop = 0;
-    this.trauma = 0;
-    this.squash = 0;
-    this.squashVelocity = 0;
-    this.ensureWorld();
-    this.syncPlayer(1 / 60);
-    this.updateHud(true);
-    // The title camera also needs a populated world on the very first frame.
-    this.kitchen.update(0, 0);
+  private startFromTitle(): void {
+    if (this.state !== "title") return;
+    this.audio.unlock();
+    this.beginRun();
+    this.run.press();
   }
 
   private beginRun(): void {
-    this.nutsBase = this.profile.nuts;
-    this.resetWorld();
-    this.state = "playing";
+    this.runs += 1;
+    this.run = new Run(this.seedFor(this.runs));
+    this.run.level.ensure(this.run.playerX + 40);
+    this.kitchen.clear();
+    this.builtCount = 0;
+    this.addLevelPlatforms();
+    this.state = "run";
+    this.pointerId = null;
     this.adBusy = false;
-    this.adDone = false;
-    this.adOutcome = null;
-    this.deathTimer = -1;
-    this.profile.runs += 1;
-    this.ui.title.classList.add("hidden");
-    this.ui.dead.classList.add("hidden");
-    this.ui.clear.classList.add("hidden");
-    this.ui.ad.classList.add("hidden");
-    this.ui.hud.classList.add("on");
-    this.ui.gauge.classList.add("on");
-    this.audio.unlock();
-    this.sdk.gameReady();
-    this.showToast("Hold to unspool · release to hook", "good", 1900);
-    this.timer.reset();
-  }
-
-  private ensureWorld(): void {
-    this.level.ensure(this.playerX + 38);
-    const platforms = this.level.platforms;
-    while (this.builtCount < platforms.length) {
-      this.kitchen.addPlatform(platforms[this.builtCount]);
-      this.builtCount++;
-    }
-    this.kitchen.removeBefore(this.playerX);
-  }
-
-  private tryHook(): void {
-    const anchor = this.currentPlatform.anchor;
-    const tip = this.tipX;
-    const tipY = this.tipY;
-    const dx = anchor.x - tip;
-    const dy = anchor.y - tipY;
-    if (Math.hypot(dx, dy) <= LATCH_RADIUS) {
-      this.hook();
-    } else {
-      this.solver.release();
-      this.audio.snap();
-      this.trauma = Math.max(this.trauma, 0.18);
-      this.showToast("Missed the hook — snapped back", "", 900);
-    }
-  }
-
-  private hook(): void {
-    this.holding = false;
-    this.solver.latch();
-    this.audio.latch();
-    this.hitStop = 0.035;
-    this.trauma = 0.62;
-    this.squash = -0.3;
-    this.squashVelocity = 0;
-
-    const next = this.level.platforms[this.currentPlatform.index + 1];
-    this.nextPlatform = next;
-    this.state = "flying";
-    this.flightT = 0;
-    this.flightFromX = this.playerX;
-    this.flightToX = next.endX - STAND_BACK;
-    this.flightDur = THREE.MathUtils.clamp(0.4 + (this.flightToX - this.flightFromX) * 0.045, 0.46, 0.72);
-    this.jumps += 1;
-  }
-
-  private land(): void {
-    this.playerX = this.flightToX;
-    this.playerY = PLAYER_Y;
-    this.player.group.rotation.z = 0;
-    if (this.nextPlatform) this.currentPlatform = this.nextPlatform;
-    this.nextPlatform = null;
-    this.state = "playing";
-    this.flightT = 0;
-    this.squash = 0.26;
-    this.squashVelocity = 0;
-    this.trauma = Math.max(this.trauma, 0.3);
-    this.audio.landing();
-    this.ensureWorld();
-    this.distance = this.distanceFromX();
-    if (this.distance >= ZONE_METRES) this.clearZone();
-  }
-
-  private die(reason: string): void {
-    if (this.state !== "playing") return;
-    this.state = "dead";
-    this.holding = false;
-    this.deathTimer = 0.7;
-    this.audio.fail();
-    this.trauma = 1;
-    this.hitStop = 0.05;
-    this.squash = 0.4;
-    this.squashVelocity = 0;
-    this.ui.deadLine.textContent = reason;
-    this.ui.deadDistance.textContent = String(Math.round(this.distance));
-    this.ui.deadNuts.textContent = String(this.nutsRun);
-    this.gameOvers += 1;
-    this.distance = this.distanceFromX();
-    this.ui.deadDistance.textContent = String(Math.round(this.distance));
-    this.ui.progress.style.transform = `scaleX(${(this.distance / ZONE_METRES).toFixed(4)})`;
-    this.bestThisRun();
-    void this.sdk.save(this.profile);
-    if (this.gameOvers % 2 === 0 && !this.adBusy) void this.sdk.requestAd("INTERSTITIAL");
-  }
-
-  private clearZone(): void {
-    this.state = "cleared";
-    this.holding = false;
-    this.audio.clear();
-    this.trauma = 0.25;
-    this.bestThisRun();
-    void this.sdk.save(this.profile);
-    this.ui.clearNuts.textContent = String(this.nutsRun);
-    this.ui.clearJumps.textContent = String(this.jumps);
-    this.ui.clear.classList.remove("hidden");
-    this.ui.hud.classList.remove("on");
-    this.ui.gauge.classList.remove("on");
-  }
-
-  private revive(): void {
-    this.hideAllOverlays();
-    this.state = "playing";
-    this.playerX = this.currentPlatform.endX - STAND_BACK;
-    this.playerY = PLAYER_Y;
-    this.solver.reset();
-    this.holding = false;
-    this.hitStop = 0;
-    this.trauma = 0.2;
+    this.deathDelay = -1;
+    this.resultsShown = false;
+    this.nutsBankedFromRun = 0;
     this.squash = 0;
-    this.ensureWorld();
-    this.ui.hud.classList.add("on");
-    this.ui.gauge.classList.add("on");
-    this.showToast("Blade reinforced — go again", "good", 1400);
+    this.squashVelocity = 0;
+    this.trauma = 0;
+    this.hitStop = 0;
+    this.screens.showRun();
+    this.screens.setBest(
+      Math.max(this.save.data.best, this.run.distance),
+      this.save.data.nuts,
+    );
+    this.hud.reset();
+    this.run.start();
+    this.loop.reset();
+    this.timer.reset();
+    this.snapCamera();
   }
 
-  private async runRewardedAd(): Promise<void> {
+  private async restartRun(): Promise<void> {
     if (this.adBusy) return;
-    this.adBusy = true;
-    this.adDone = false;
-    this.adOutcome = null;
-    this.state = "ad";
-    this.deathTimer = -1;
-    this.adStart = this.clock;
-    this.ui.dead.classList.add("hidden");
-    this.ui.ad.classList.remove("hidden");
-    this.ui.adCount.textContent = "3";
-    if (this.ui.ring) {
-      this.ui.ring.style.background = "conic-gradient(#f5c518 0deg, rgba(255,255,255,0.08) 0deg)";
+    if (this.ads.canShowInterstitial()) {
+      this.adBusy = true;
+      this.screens.setAdBusy(true);
+      await this.ads.showInterstitial();
+      this.adBusy = false;
+      this.screens.setAdBusy(false);
+      this.ensureRunning();
+      this.timer.reset();
     }
-    this.adOutcome = await this.sdk.requestAd("REWARDED");
-    this.adDone = true;
+    this.beginRun();
   }
 
-  private finishAd(): void {
-    this.ui.ad.classList.add("hidden");
+  private async reviveRun(): Promise<void> {
+    if (this.adBusy || this.state !== "dead" || !this.run.revivable) return;
+    this.adBusy = true;
+    this.screens.setAdBusy(true);
+    const granted = await this.ads.rewarded("rw_revive");
     this.adBusy = false;
-    this.adDone = false;
-    if (this.adOutcome === "skipped") {
-      this.state = "dead";
-      this.deathTimer = -1;
-      this.ui.dead.classList.remove("hidden");
-      this.ui.hud.classList.remove("on");
-      this.ui.gauge.classList.remove("on");
+    this.screens.setAdBusy(false);
+    this.ensureRunning();
+    if (!granted) {
+      this.screens.flash("Ad unavailable — no reward", "danger");
       return;
     }
-    this.revive();
-  }
-
-  private hideAllOverlays(): void {
-    this.ui.title.classList.add("hidden");
-    this.ui.dead.classList.add("hidden");
-    this.ui.clear.classList.add("hidden");
-    this.ui.ad.classList.add("hidden");
-  }
-
-  private bestThisRun(): void {
-    if (this.distance > this.profile.best) this.profile.best = this.distance;
-    this.profile.nuts = this.nutsBase + this.nutsRun;
-    this.profile.runs = Math.max(this.profile.runs, 1);
-    this.ui.best.textContent = String(Math.round(this.profile.best));
-    this.ui.totalNuts.textContent = String(this.profile.nuts);
-  }
-
-  private async loadProfile(): Promise<void> {
-    const loaded = await this.sdk.load();
-    if (loaded) this.profile = loaded;
-    this.ui.best.textContent = String(Math.round(this.profile.best));
-    this.ui.totalNuts.textContent = String(this.profile.nuts);
-  }
-
-  // ------------------------------------------------------------------ update
-
-  private readonly frame = (time: number): void => {
-    if (this.coarsePointer) {
-      if (time - this.lastFrameTime < 12) return;
-      this.lastFrameTime = time;
+    if (!this.run.revive()) {
+      this.screens.flash("No revive available", "");
+      return;
     }
+    this.state = "run";
+    this.resultsShown = false;
+    this.deathDelay = -1;
+    this.loop.reset();
+    this.timer.reset();
+    this.screens.showRun();
+    this.hud.reset();
+    this.audio.unlock();
+  }
 
+  // ------------------------------------------------------------------ frame
+
+  private readonly frame = (): void => {
+    const workStart = performance.now();
     this.timer.update();
     let dt = this.timer.getDelta();
     if (!Number.isFinite(dt) || dt <= 0) dt = 1 / 60;
-    dt = Math.min(dt, 1 / 30);
+    dt = Math.min(dt, MAX_DELTA);
+    this.clock += dt;
+    this.screens.tick(dt);
+    this.trauma = Math.max(0, this.trauma - dt * 1.5);
 
-    if (!this.paused) {
-      if (this.hitStop > 0) {
-        this.hitStop -= dt;
-        this.trauma = Math.max(0, this.trauma - dt * 0.4);
-        this.updateCamera(dt);
-      } else {
-        this.update(dt);
+    if (this.state === "run") {
+      const steps = this.loop.advance(dt);
+      for (let i = 0; i < steps; i++) {
+        if (this.hitStop > 0) {
+          this.hitStop -= FIXED_STEP;
+          continue;
+        }
+        this.run.step(FIXED_STEP);
+        if (this.run.blade.lastDelta > 0) this.audio.ratchet(this.run.blade.lastDelta);
+        this.consumeEvents();
+        if (this.run.phase === "dead" || this.run.phase === "cleared") break;
       }
+      if (this.state === "run" && this.run.phase === "dead") this.onDeath();
+      else if (this.state === "run" && this.run.phase === "cleared") this.onClear();
+    }
+    if (this.state !== "run" && this.deathDelay > 0) {
+      this.deathDelay -= dt;
+      if (this.deathDelay <= 0) this.showOutcome();
     }
 
+    this.ensureWorld();
+    this.syncVisuals(dt, this.loop.alpha);
+    this.kitchen.update(dt, this.clock);
+    this.backdrop.update(this.run.playerX, CALM, dt);
+    this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
+    this.sampleFrame(performance.now() - workStart);
 
     if (!this.firstFrame) {
       this.firstFrame = true;
-      this.sdk.firstFrameReady();
-      this.sdk.gameReady();
+      this.yt.firstFrameReady();
+      this.yt.gameReady();
       (window as unknown as { __TMS_READY?: boolean }).__TMS_READY = true;
     }
   };
 
-  private update(dt: number): void {
-    this.clock += dt;
-    this.kitchen.update(dt, this.clock);
-    this.trauma = Math.max(0, this.trauma - dt * 1.45);
+  private onDeath(): void {
+    if (this.state !== "run") return;
+    this.state = "dead";
+    this.deathDelay = 0.62;
+    this.resultsShown = false;
+    this.pointerId = null;
+    this.ads.noteGameOver();
+    void this.bankRun();
+  }
 
-    if (this.toastTimer > 0) {
-      this.toastTimer -= dt;
-      if (this.toastTimer <= 0) this.hideToast();
+  private onClear(): void {
+    if (this.state !== "run") return;
+    this.state = "cleared";
+    this.deathDelay = 0.45;
+    this.resultsShown = false;
+    this.pointerId = null;
+    void this.bankRun();
+  }
+
+  private showOutcome(): void {
+    if (this.resultsShown) return;
+    this.resultsShown = true;
+    const best = Math.max(this.save.data.best, this.run.distance);
+    if (this.state === "dead") {
+      this.screens.showResults(this.run.result(), best, this.run.revivable);
+    } else if (this.state === "cleared") {
+      this.screens.showClear(this.run.result(), best);
     }
+  }
 
-    switch (this.state) {
-      case "playing":
-        this.updatePlaying(dt);
-        break;
-      case "flying":
-        this.updateFlight(dt);
-        break;
-      case "dead":
-        if (this.deathTimer > 0) {
-          this.deathTimer -= dt;
-          if (this.deathTimer <= 0) {
-            this.ui.dead.classList.remove("hidden");
-            this.ui.hud.classList.remove("on");
-            this.ui.gauge.classList.remove("on");
-          }
-        }
-        break;
-      case "ad": {
-        const remaining = Math.max(0, 3 - (this.clock - this.adStart));
-        this.ui.adCount.textContent = String(Math.ceil(remaining));
-        if (this.ui.ring) {
-          this.ui.ring.style.background = `conic-gradient(#f5c518 ${(1 - remaining / 3) * 360}deg, rgba(255,255,255,0.08) 0deg)`;
-        }
-        if (remaining <= 0 && this.adDone) this.finishAd();
-        break;
+  private consumeEvents(): void {
+    const events = this.run.events;
+    for (let i = 0; i < events.length; i++) {
+      switch (events[i]) {
+        case "latch":
+          this.audio.latch();
+          this.hitStop = 0.035;
+          this.trauma = Math.max(this.trauma, 0.62);
+          this.squash = -0.28;
+          this.squashVelocity = 0;
+          break;
+        case "launch":
+          this.audio.snap();
+          this.trauma = Math.max(this.trauma, 0.32);
+          break;
+        case "snap":
+          this.audio.snap();
+          this.trauma = Math.max(this.trauma, 0.2);
+          break;
+        case "clack":
+          this.audio.clack();
+          break;
+        case "land":
+          this.audio.landing();
+          this.trauma = Math.max(this.trauma, 0.28);
+          this.squash = 0.28;
+          this.squashVelocity = 0;
+          break;
+        case "fold":
+          this.audio.fold();
+          this.trauma = 1;
+          this.hitStop = Math.max(this.hitStop, 0.05);
+          break;
+        case "pickup":
+          this.audio.pickup();
+          break;
+        case "death":
+          this.audio.fail();
+          break;
+        case "clear":
+          this.audio.clear();
+          break;
+        case "sponge":
+          break;
       }
-      case "title":
-      case "cleared":
-        break;
     }
-
-    this.solverStepsPlayer(dt);
-    this.updateCamera(dt);
-    this.updateHud();
+    events.length = 0;
   }
 
-  private updatePlaying(dt: number): void {
-    const step = this.solver.update(dt, this.holding);
-    if (step.delta > 0) this.audio.ratchet(step.delta);
-    if (step.retracted) {
-      this.audio.clack();
-      this.trauma = Math.max(this.trauma, 0.16);
+  private async bankRun(): Promise<void> {
+    await this.save.ready();
+    const total = Math.max(0, this.save.data.nuts + (this.run.nuts - this.nutsBankedFromRun));
+    this.nutsBankedFromRun = this.run.nuts;
+    const best = Math.max(this.save.data.best, this.run.distance);
+    await this.save.recordRun(best, total, Math.max(1, this.runs));
+    this.screens.setBest(best, total);
+    this.yt.sendScore(best);
+  }
+
+  // ----------------------------------------------------------------- layout
+
+  private seedFor(runIndex: number): number {
+    return (this.dateSeed + Math.imul(runIndex + 1, 7919)) >>> 0;
+  }
+
+  private addLevelPlatforms(): void {
+    const platforms = this.run.level.platforms;
+    let added = false;
+    while (this.builtCount < platforms.length) {
+      this.kitchen.addPlatform(platforms[this.builtCount]);
+      this.builtCount += 1;
+      added = true;
     }
-
-    this.updateBlade();
-
-    if (this.holding && this.tipY < FAIL_TIP_Y) {
-      this.die("The blade passed its standout limit and folded into a coffee spill.");
-    }
+    if (added) this.kitchen.rebuildStatic();
   }
 
-  private updateFlight(dt: number): void {
-    const step = this.solver.update(dt, false);
-    if (step.retracted) this.audio.clack();
-    this.updateBlade();
-
-    this.flightT += dt / this.flightDur;
-    const t = Math.min(1, this.flightT);
-    const ease = t * t * (3 - 2 * t);
-    this.playerX = THREE.MathUtils.lerp(this.flightFromX, this.flightToX, ease);
-    this.playerY = PLAYER_Y + Math.sin(Math.PI * t) * 1.12;
-    this.player.group.rotation.z = -t * Math.PI * 1.35;
-    this.player.group.scale.set(1 - 0.1 * Math.sin(t * Math.PI), 1 + 0.16 * Math.sin(t * Math.PI), 1);
-    this.collectNuts();
-    this.syncPlayer(dt);
-
-    if (t >= 1) this.land();
+  private ensureWorld(): void {
+    this.run.level.ensure(this.run.playerX + 38);
+    this.addLevelPlatforms();
+    if (this.kitchen.removeBefore(this.run.playerX)) this.kitchen.rebuildStatic();
   }
 
-  private solverStepsPlayer(dt: number): void {
-    if (this.state === "title" || this.state === "cleared") {
-      this.solver.update(dt, false);
-      this.updateBlade();
-    }
-    this.syncPlayer(dt);
+  private snapCamera(): void {
+    const portrait = this.camera.aspect < 1.05;
+    const x = this.run.playerX;
+    this.camera.position.set(
+      x - (portrait ? 1.25 : 0.95),
+      portrait ? 2.05 : 1.78,
+      portrait ? 6.4 : 5.0,
+    );
+    this.camera.lookAt(x + (portrait ? 0.75 : 0.95), portrait ? 0.34 : 0.3, 0);
   }
 
-  private updateBlade(): void {
-    this.blade.group.position.set(this.playerX + MOUTH_X, this.playerY + MOUTH_Y, 0.03);
-    this.blade.update(this.solver);
-  }
+  private syncVisuals(dt: number, alpha: number): void {
+    const run = this.run;
+    const x = this.state === "run" ? lerp(run.prevPlayerX, run.playerX, alpha) : run.playerX;
+    const y = this.state === "run" ? lerp(run.prevPlayerY, run.playerY, alpha) : run.playerY;
+    const flying = this.state === "run" && run.phase === "flying";
 
-  private syncPlayer(dt: number): void {
-    const flying = this.state === "flying";
-    if (!flying) {
-      this.playerY = PLAYER_Y;
-      this.player.group.position.set(this.playerX, this.playerY, 0);
+    this.player.group.position.set(x, y, 0);
+    this.player.group.rotation.z = flying ? -run.flightProgress * Math.PI * 1.35 : 0;
+    if (flying) {
+      const hop = Math.sin(Math.PI * run.flightProgress);
+      this.player.group.scale.set(1 - 0.1 * hop, 1 + 0.16 * hop, 1);
+    } else {
       this.squashVelocity += (-this.squash * 240 - this.squashVelocity * 20) * dt;
       this.squash += this.squashVelocity * dt;
       if (Math.abs(this.squash) < 0.0005) this.squash = 0;
       this.player.group.scale.set(1 - this.squash * 0.42, 1 + this.squash * 0.8, 1 - this.squash * 0.25);
-      this.shadow.visible = true;
-      this.shadow.position.set(this.playerX, 0.012, 0.06);
-      const stretch = 0.9 + this.squash * 0.4;
-      this.shadow.scale.set(stretch, stretch, 1);
-    } else {
-      this.shadow.visible = false;
     }
-  }
 
-  private collectNuts(): void {
-    for (const segment of this.kitchen.built) {
-      for (let i = 0; i < segment.nutMeshes.length; i++) {
-        const mesh = segment.nutMeshes[i];
-        if (!mesh.visible) continue;
-        const spec = segment.platform.nuts[i];
-        if (!spec || spec.taken) continue;
-        const dx = mesh.position.x - this.playerX;
-        const dy = mesh.position.y - this.playerY;
-        if (dx * dx + dy * dy < 0.42 * 0.42) {
-          spec.taken = true;
-          mesh.visible = false;
-          this.nutsRun += 1;
-          this.audio.pickup();
-        }
-      }
-    }
-  }
+    this.shadow.visible = !flying;
+    this.shadow.position.set(x, 0.012, 0.06);
+    const stretch = 0.9 + this.squash * 0.4;
+    this.shadow.scale.set(stretch, stretch, 1);
 
-  get tipX(): number {
-    return this.playerX + MOUTH_X + this.solver.tipX;
-  }
+    this.blade.group.position.set(x + MOUTH_X, y + MOUTH_Y, 0.03);
+    this.blade.update(run.blade);
 
-  get tipY(): number {
-    return this.playerY + MOUTH_Y + this.solver.tipY;
-  }
+    const arcVisible = this.state === "run" || this.state === "dead";
+    this.arc.group.visible = arcVisible;
+    this.arc.group.position.set(x + 0.34, y + 0.4, 0.12);
+    this.arc.update(run.blade.stability, run.blade.foldT > 0 && run.blade.foldT < 1);
 
-  private distanceFromX(): number {
-    return Math.max(0, Math.min(ZONE_METRES, (this.playerX - this.startX) * METRES_PER_UNIT));
+    this.sponge.update(run.pressure.x, this.state === "run", dt, run.distance);
+    this.hud.update(run.distance, run.nuts, run.scoring.combo, ZONE_METRES);
   }
 
   private updateCamera(dt: number): void {
     const portrait = this.camera.aspect < 1.05;
-    const baseDist = portrait ? 8.8 : 5.0;
-    const inFlight = this.state === "flying";
-
+    const run = this.run;
+    const inFlight = this.state === "run" && run.phase === "flying";
     let cx: number;
     let cy: number;
     let cz: number;
@@ -660,17 +533,17 @@ class Game {
     let ly: number;
 
     if (this.state === "title") {
-      cx = this.startX - 2.2 + Math.sin(this.clock * 0.22) * 0.5;
+      cx = run.playerX - 2.2 + Math.sin(this.clock * 0.22) * 0.5;
       cy = portrait ? 2.45 : 1.95;
       cz = portrait ? 8.5 : 6.0;
-      lx = this.startX + 1.15;
+      lx = run.playerX + 1.15;
       ly = 0.34;
     } else {
-      cx = this.playerX - (portrait ? 1.4 : 0.95);
-      cy = portrait ? 2.4 : 1.78;
-      cz = baseDist;
-      lx = this.playerX + (portrait ? 0.9 : 0.95);
-      ly = 0.3;
+      cx = run.playerX - (portrait ? 1.25 : 0.95);
+      cy = portrait ? 2.05 : 1.78;
+      cz = portrait ? 6.4 : 5.0;
+      lx = run.playerX + (portrait ? 0.75 : 0.95);
+      ly = portrait ? 0.34 : 0.3;
     }
 
     const k = 1 - Math.exp(-5.2 * dt);
@@ -678,14 +551,13 @@ class Game {
     this.camera.position.y += (cy - this.camera.position.y) * k;
     this.camera.position.z += (cz - this.camera.position.z) * k;
 
-    const targetFov = (portrait ? 52 : 43) + (inFlight ? 2.4 : 0);
+    const targetFov = (portrait ? 50 : 43) + (inFlight ? 2.4 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-4 * dt));
       this.camera.updateProjectionMatrix();
     }
 
     this.camera.lookAt(lx, ly, 0);
-
     const shake = this.trauma * this.trauma;
     if (shake > 0.001) {
       this.camera.position.x += Math.sin(this.clock * 57.3) * 0.055 * shake;
@@ -694,81 +566,103 @@ class Game {
     }
   }
 
-  private updateHud(force = false): void {
-    const shown = this.state === "playing" || this.state === "flying" || this.state === "dead";
-    if (!shown && !force) return;
-
-    this.distance = this.distanceFromX();
-    const metres = Math.round(this.distance);
-    if (metres !== this.lastUiMetres) {
-      this.lastUiMetres = metres;
-      this.ui.distance.textContent = String(metres);
-      this.ui.progress.style.transform = `scaleX(${(this.distance / ZONE_METRES).toFixed(4)})`;
-    }
-    if (this.nutsRun !== this.lastUiNuts) {
-      this.lastUiNuts = this.nutsRun;
-      this.ui.nutCount.textContent = String(this.nutsRun);
-    }
-
-    const ratio = Math.min(1, this.solver.length / MAX_EXTENSION);
-    this.ui.gaugeFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    const mm = Math.round(this.solver.length * 100);
-    if (mm !== this.lastUiMm) {
-      this.lastUiMm = mm;
-      this.ui.bladeMm.textContent = String(mm);
-      this.ui.gauge.classList.toggle("danger", this.solver.length > STANDOUT);
-    }
-  }
-
-  private showToast(message: string, kind: "good" | "danger" | "", seconds: number): void {
-    this.ui.toast.textContent = message;
-    this.ui.toast.className = `on ${kind}`;
-    this.toastTimer = seconds;
-  }
-
-  private hideToast(): void {
-    this.ui.toast.className = "";
-    this.toastTimer = 0;
-  }
-
   // -------------------------------------------------------------- test hooks
 
   private exposeTestHooks(): void {
     const params = new URLSearchParams(window.location.search);
-    const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
-    if (!dev && !params.has("test")) return;
-
+    if (!params.has("test")) return;
     const api = {
-      snapshot: (): TestSnapshot => {
-        const anchor = this.currentPlatform.anchor;
-        const dx = anchor.x - this.tipX;
-        const dy = anchor.y - this.tipY;
-        return {
-          state: this.state,
-          holding: this.holding,
-          distance: this.distanceFromX(),
-          nuts: this.nutsRun,
-          jumps: this.jumps,
-          latchable: Math.hypot(dx, dy) <= LATCH_RADIUS,
-          anchorDistance: Math.hypot(dx, dy),
-          playerX: this.playerX,
-          playerY: this.playerY,
-          fpsBudget: this.coarsePointer ? 60 : 0,
-          blade: {
-            length: this.solver.length,
-            mode: this.solver.mode,
-            buckle: this.solver.buckle,
-            tipX: this.tipX,
-            tipY: this.tipY,
-          },
-        };
-      },
+      snapshot: () => ({
+        ...this.run.snapshot(),
+        gameState: this.state,
+        resultsShown: this.resultsShown,
+        deathDelay: this.deathDelay,
+        seed: this.run.seed,
+        best: this.save.data.best,
+        bankedNuts: this.save.data.nuts,
+        trail: this.run.level.platforms.length,
+      }),
+      start: (): void => this.startFromTitle(),
       press: (): void => this.pressInput(),
       release: (): void => this.releaseInput(),
-      start: (): void => this.beginRun(),
+      restart: (): void => void this.restartRun(),
+      revive: (): void => void this.reviveRun(),
+      forceDeath: (cause: DeathInfo["cause"] = "coffee"): void => {
+        this.run.forceDeath(cause);
+        if (this.state === "run") this.onDeath();
+        this.showOutcome();
+      },
       pixels: (): { variance: number; distinct: number; nonBlank: boolean } => this.pixelStats(),
+      perf: (): { calls: number; triangles: number; p95Ms: number } => this.readPerf(),
+      perfAt: (metres: number): { calls: number; triangles: number; p95Ms: number } => this.perfAt(metres),
+      pixelRatio: (): number => this.renderer.getPixelRatio(),
     };
     (window as unknown as { __tms?: typeof api }).__tms = api;
+  }
+
+  private sampleFrame(ms: number): void {
+    this.frameSamples[this.frameSampleCursor] = ms;
+    this.frameSampleCursor = (this.frameSampleCursor + 1) % this.frameSamples.length;
+    this.frameSampleCount = Math.min(this.frameSampleCount + 1, this.frameSamples.length);
+  }
+
+  private p95Frame(): number {
+    const n = this.frameSampleCount;
+    if (n === 0) return 0;
+    const copy = Array.from(this.frameSamples.subarray(0, n)).sort((a, b) => a - b);
+    return copy[Math.min(n - 1, Math.floor(n * 0.95))];
+  }
+
+  private readPerf(): { calls: number; triangles: number; p95Ms: number } {
+    return {
+      calls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      p95Ms: Math.round(this.p95Frame() * 100) / 100,
+    };
+  }
+
+  /** Renders one frame with the camera at a platform near `metres`, for the gate. */
+  private perfAt(metres: number): { calls: number; triangles: number; p95Ms: number } {
+    const platforms = this.run.level.platforms;
+    let best = platforms[0];
+    for (let i = 1; i < platforms.length; i++) {
+      if (Math.abs(platforms[i].metres - metres) < Math.abs(best.metres - metres)) best = platforms[i];
+    }
+    this.run.level.ensure(best.endX + 38);
+    this.addLevelPlatforms();
+    const portrait = this.camera.aspect < 1.05;
+    this.camera.position.set(
+      best.standX - (portrait ? 1.25 : 0.95),
+      portrait ? 2.05 : 1.78,
+      portrait ? 6.4 : 5.0,
+    );
+    this.camera.lookAt(best.standX + (portrait ? 0.75 : 0.95), portrait ? 0.34 : 0.3, 0);
+
+    // Keep the hero meshes in frame: a real run always pays for them.
+    const savedX = this.player.group.position.x;
+    const savedBlade = this.blade.group.position.clone();
+    const savedArc = this.arc.group.position.clone();
+    const savedShadow = this.shadow.position.clone();
+    const savedSponge = this.sponge.group.position.clone();
+    const savedSpongeVisible = this.sponge.group.visible;
+    this.player.group.position.x = best.standX;
+    this.blade.group.position.set(best.standX + MOUTH_X, PLAYER_Y + MOUTH_Y, 0.03);
+    this.arc.group.position.set(best.standX + 0.34, PLAYER_Y + 0.4, 0.12);
+    this.shadow.position.set(best.standX, 0.012, 0.06);
+    this.sponge.group.visible = true;
+    this.sponge.group.position.x = best.standX - 2.2;
+
+    this.renderer.render(this.scene, this.camera);
+    const perf = this.readPerf();
+
+    this.player.group.position.x = savedX;
+    this.blade.group.position.copy(savedBlade);
+    this.arc.group.position.copy(savedArc);
+    this.shadow.position.copy(savedShadow);
+    this.sponge.group.position.copy(savedSponge);
+    this.sponge.group.visible = savedSpongeVisible;
+    this.snapCamera();
+    return perf;
   }
 
   private pixelStats(): { variance: number; distinct: number; nonBlank: boolean } {
@@ -778,7 +672,6 @@ class Game {
     const h = gl.drawingBufferHeight;
     const pixels = new Uint8Array(w * h * 4);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-
     let count = 0;
     let sum = 0;
     let sumSq = 0;

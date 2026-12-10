@@ -198,18 +198,35 @@ export class AudioSynth {
 
   clear(): void {
     const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((hz, i) => {
-      const ctx = this.ctx;
-      if (!ctx || this.muted) return;
-      setTimeout(() => this.ping(hz, 0.24, 0.11), i * 105);
-    });
+    for (let i = 0; i < notes.length; i++) {
+      this.ping(notes[i], 0.24, 0.11, i * 0.105);
+    }
   }
 
-  private ping(frequency: number, gainValue: number, duration: number): void {
+  /** The blade folds: a short falling triangle plus a damp thud. */
+  fold(): void {
     const ctx = this.ctx;
     const master = this.master;
     if (!ctx || !master || this.muted) return;
     const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(72, now + 0.24);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.32);
+    this.burst(0.1, 500, 0.14, 0.25);
+  }
+
+  private ping(frequency: number, gainValue: number, duration: number, delay = 0): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     osc.type = "sine";
     osc.frequency.setValueAtTime(frequency, now);

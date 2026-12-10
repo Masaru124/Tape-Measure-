@@ -1,8 +1,37 @@
 import * as THREE from "three";
-import { SAMPLE_COUNT, type BladeSolver } from "../physics/bladeSolver";
+import { BLADE_SAMPLES, type Blade } from "../sim/blade.ts";
+
+/** Merge static geometries that share one material; keeps the hook at one call. */
+function mergeStatic(geometries: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (const geometry of geometries) {
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    const uv = geometry.getAttribute("uv");
+    const index = geometry.getIndex();
+    const base = positions.length / 3;
+    for (let i = 0; i < position.count; i++) {
+      positions.push(position.getX(i), position.getY(i), position.getZ(i));
+      normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+      uvs.push(uv.getX(i), uv.getY(i));
+    }
+    if (index) {
+      for (let i = 0; i < index.count; i++) indices.push(base + index.getX(i));
+    }
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  merged.setIndex(indices);
+  return merged;
+}
 
 const COLS = 6;
-const ROWS = SAMPLE_COUNT;
+const ROWS = BLADE_SAMPLES;
 /** Chunky game-scale tape: 13 cm of width, standing on edge. */
 const BLADE_WIDTH = 0.16;
 const CHANNEL_DEPTH = 0.026;
@@ -27,7 +56,7 @@ export class BladeMesh {
   private readonly positionAttribute: THREE.BufferAttribute;
   private readonly uvAttribute: THREE.BufferAttribute;
 
-  constructor(solver: BladeSolver, texture: THREE.Texture) {
+  constructor(solver: Blade, texture: THREE.Texture) {
     const vertexCount = ROWS * (COLS + 1);
     const geometry = new THREE.BufferGeometry();
     this.positions = new Float32Array(vertexCount * 3);
@@ -92,7 +121,7 @@ export class BladeMesh {
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
 
-    // Steel end hook: a vertical plate with a forward lip.
+    // Steel end hook: a vertical plate with a forward lip, merged to one call.
     this.hookPlate = new THREE.BoxGeometry(0.016, 0.132, 0.138);
     this.hookLip = new THREE.BoxGeometry(0.062, 0.018, 0.138);
     this.hookMaterial = new THREE.MeshStandardMaterial({
@@ -100,11 +129,13 @@ export class BladeMesh {
       metalness: 0.9,
       roughness: 0.26,
     });
-    const plate = new THREE.Mesh(this.hookPlate, this.hookMaterial);
-    plate.position.set(0.02, 0, 0);
-    const lip = new THREE.Mesh(this.hookLip, this.hookMaterial);
-    lip.position.set(0.055, -0.062, 0);
-    this.hook.add(plate, lip);
+    const plateGeometry = this.hookPlate.clone().translate(0.02, 0, 0);
+    const lipGeometry = this.hookLip.clone().translate(0.055, -0.062, 0);
+    const merged = mergeStatic([plateGeometry, lipGeometry]);
+    plateGeometry.dispose();
+    lipGeometry.dispose();
+    const hookMesh = new THREE.Mesh(merged ?? plateGeometry, this.hookMaterial);
+    this.hook.add(hookMesh);
     this.hook.frustumCulled = false;
 
     this.group.add(this.mesh, this.hook);
@@ -112,7 +143,7 @@ export class BladeMesh {
     this.update(solver);
   }
 
-  update(solver: BladeSolver): void {
+  update(solver: Blade): void {
     const visible = solver.extended;
     this.group.visible = visible;
     if (!visible) return;

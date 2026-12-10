@@ -164,6 +164,29 @@
         background: radial-gradient(circle at 50% 50%, #22180f 0 25%, #d8a72a 27% 100%);
         box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.5);
       }
+      .hud-chips {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .hud-chips .nuts {
+        margin-top: 0;
+      }
+      .combo {
+        display: inline-flex;
+        align-items: center;
+        height: 32px;
+        padding: 0 11px;
+        border-radius: 8px;
+        background: rgba(34, 24, 15, 0.72);
+        border: 1px solid rgba(253, 244, 227, 0.2);
+        font-family: var(--mono);
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--cream);
+        letter-spacing: 0.02em;
+      }
 
       #progress {
         position: absolute;
@@ -442,12 +465,31 @@
       }
       .stat-row {
         display: flex;
-        gap: 26px;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 14px 24px;
+        max-width: 460px;
         margin-top: 2px;
         margin-bottom: 16px;
       }
       .stat {
-        min-width: 88px;
+        min-width: 68px;
+      }
+      .choice-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+      }
+      .choice-row.hidden {
+        display: none;
+      }
+      .choice-row .btn {
+        min-width: 146px;
+      }
+      #dead-best,
+      #clear-best {
+        margin-top: -6px;
       }
       .stat b {
         display: block;
@@ -576,25 +618,16 @@
         <div class="hud-row">
           <div>
             <div class="tag"><span class="dot"></span> Kitchen Counter</div>
-            <div class="nuts"><i></i><span id="nut-count">0</span></div>
+            <div class="hud-chips">
+              <div class="nuts"><i></i><span id="nut-count">0</span></div>
+              <div class="combo" id="combo">x1</div>
+            </div>
           </div>
           <div class="spacer"></div>
           <div class="readout">
             <b><span id="distance">0</span><small>m</small></b>
             <span class="label">of 150 m</span>
           </div>
-        </div>
-      </div>
-
-      <div id="gauge">
-        <div class="gauge-label">
-          <span>Blade standout</span>
-          <b><span id="blade-mm">0</span> / 1800 mm</b>
-        </div>
-        <div id="gauge-track">
-          <div id="gauge-safe"></div>
-          <div id="gauge-danger"></div>
-          <div id="gauge-fill"></div>
         </div>
       </div>
 
@@ -613,40 +646,37 @@
       </section>
 
       <section id="dead" class="overlay hidden">
-        <div class="stamp">Buckled</div>
-        <p class="death-line" id="death-line">The blade dove past its standout limit and folded into the coffee.</p>
+        <div class="zone-label">Run over</div>
+        <div class="stamp" id="dead-stamp">Coffee</div>
+        <p class="death-line" id="death-line">Folded at 100% stability into the coffee spill.</p>
         <div class="stat-row">
           <div class="stat"><b id="dead-distance">0</b><span>metres</span></div>
           <div class="stat"><b id="dead-nuts">0</b><span>nuts</span></div>
+          <div class="stat"><b id="dead-hooks">0</b><span>hooks</span></div>
+          <div class="stat"><b id="dead-score">0</b><span>score</span></div>
         </div>
-        <div class="stack">
-          <button id="revive-btn" class="btn revive" type="button">
-            <span class="ad-badge">AD</span> Reinforce &amp; continue
+        <div class="tiny" id="dead-best">Best 0 m</div>
+        <button id="restart-btn" class="btn" type="button">Run it back</button>
+        <div id="revive-row" class="choice-row hidden">
+          <button id="revive-btn" class="btn ghost revive-opt" type="button">
+            <span class="ad-badge">AD</span> Revive
           </button>
-          <button id="restart-btn" class="btn ghost" type="button">Run it back</button>
+          <button id="no-thanks-btn" class="btn ghost" type="button">No thanks</button>
         </div>
       </section>
 
       <section id="clear" class="overlay hidden cleared">
         <div class="zone-label">Zone cleared</div>
         <h1>Kitchen<br /><em>Cleared</em></h1>
-        <p class="sub">
-          150 metres of counter, one honest steel blade. The Garage is next &mdash; after
-          your playtest notes.
-        </p>
+        <p class="sub">150 metres of counter, one honest steel blade.</p>
         <div class="stat-row">
           <div class="stat"><b id="clear-distance">150</b><span>metres</span></div>
           <div class="stat"><b id="clear-nuts">0</b><span>nuts</span></div>
-          <div class="stat"><b id="clear-jumps">0</b><span>hooks</span></div>
+          <div class="stat"><b id="clear-hooks">0</b><span>hooks</span></div>
+          <div class="stat"><b id="clear-score">0</b><span>score</span></div>
         </div>
+        <div class="tiny" id="clear-best">Best 0 m</div>
         <button id="again-btn" class="btn" type="button">Run it back</button>
-      </section>
-
-      <section id="ad-overlay" class="overlay hidden">
-        <div class="zone-label">Sponsored break</div>
-        <div class="ring"><span id="ad-count">3</span></div>
-        <p class="sub">Reinforcing the blade&hellip;</p>
-        <div class="tiny">Reward unlocks when the ad finishes</div>
       </section>
     </div>
     <script type="module" src="/src/main.ts"></script>

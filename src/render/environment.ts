@@ -1,25 +1,107 @@
 import * as THREE from "three";
 import { createSoftTexture } from "./rulerTexture";
-import type { Platform, PropKind } from "../level/generator";
+import { MOUTH_X, MOUTH_Y, PLAYER_Y } from "../sim/constants.ts";
+import type { AnchorKind, PlatformSpec, PropKind } from "../gen/types.ts";
+import { ParticleField } from "./particles.ts";
 
-export const PLAYER_Y = 0.18;
-export const MOUTH_X = 0.17;
-export const MOUTH_Y = 0.08;
+export { MOUTH_X, MOUTH_Y, PLAYER_Y };
 export const COUNTER_TOP = 0;
 export const FLOOR_Y = -0.62;
 
 interface SteamBit {
-  sprite: THREE.Sprite;
-  baseY: number;
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
   phase: number;
+  timer: number;
+}
+
+function mergeParts(parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (const part of parts) {
+    const position = part.getAttribute("position");
+    const normal = part.getAttribute("normal");
+    const uv = part.getAttribute("uv");
+    const index = part.getIndex();
+    const base = positions.length / 3;
+    for (let i = 0; i < position.count; i++) {
+      positions.push(position.getX(i), position.getY(i), position.getZ(i));
+      normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+      uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+    }
+    if (index) for (let i = 0; i < index.count; i++) indices.push(base + index.getX(i));
+    part.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  merged.setIndex(indices);
+  return merged;
+}
+
+/**
+ * One geometry per anchor kind: the mount, its backing plate and the target
+ * ring, so the ring can never be drawn without the mount it marks.
+ */
+function anchorGeometry(parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  return mergeParts(parts);
 }
 
 export interface BuiltSegment {
-  platform: Platform;
+  platform: PlatformSpec;
   group: THREE.Group;
   nutMeshes: THREE.Mesh[];
   ring: THREE.Mesh | null;
+  saw: THREE.Object3D | null;
   steam: SteamBit[];
+  staticBoxes: StaticBox[];
+  haloTimer: number;
+}
+
+interface StaticBox {
+  key: string;
+  spec: BoxSpec;
+}
+
+/** Boxes share one unit geometry, so they can be merged by hand with no import. */
+function mergeBoxes(specs: readonly BoxSpec[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (const s of specs) {
+    const hx = s.sx / 2;
+    const hy = s.sy / 2;
+    const hz = s.sz / 2;
+    const faces: readonly (readonly [number[], number[][]])[] = [
+      [[0, 0, 1], [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]]],
+      [[0, 0, -1], [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]]],
+      [[1, 0, 0], [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]]],
+      [[-1, 0, 0], [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]]],
+      [[0, 1, 0], [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]]],
+      [[0, -1, 0], [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]]],
+    ];
+    for (const [normal, corners] of faces) {
+      const base = positions.length / 3;
+      for (const corner of corners) {
+        positions.push(s.x + corner[0], s.y + corner[1], s.z + corner[2]);
+        normals.push(normal[0], normal[1], normal[2]);
+      }
+      uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  return geometry;
 }
 
 interface BoxSpec {
@@ -247,17 +329,24 @@ function backdropTexture(): THREE.CanvasTexture {
 /** Warm, shadowless three-light rig: cheap enough for low-end WebViews. */
 export class Kitchen {
   readonly built: BuiltSegment[] = [];
-  private readonly unitBox = new THREE.BoxGeometry(1, 1, 1);
+  private readonly merged = new Map<string, THREE.Mesh>();
+  private readonly anchors = new Map<AnchorKind, THREE.InstancedMesh>();
+  private readonly clutter = new Map<PropKind, THREE.InstancedMesh>();
+  private readonly clutterLift = new Map<PropKind, number>();
+  private readonly nutInstances: THREE.InstancedMesh;
+  private readonly anchorDummy = new THREE.Object3D();
+  private readonly puddleMesh: THREE.Mesh;
+  private readonly sawGroup: THREE.Group;
+  private focusX = 0;
   private readonly unitCylinder = new THREE.CylinderGeometry(1, 1, 1, 14);
-  private readonly unitSphere = new THREE.SphereGeometry(1, 12, 8);
-  private readonly nutGeometry = new THREE.TorusGeometry(0.05, 0.017, 6, 14);
-  private readonly ringGeometry = new THREE.TorusGeometry(0.115, 0.01, 6, 22);
+  private readonly nutGeometry = new THREE.OctahedronGeometry(0.085, 0);
   private readonly soft = createSoftTexture("rgba(255,255,255,0.55)", "rgba(255,255,255,0)");
 
   private readonly materials: Record<string, THREE.Material>;
-  private readonly steamMaterial: THREE.SpriteMaterial;
+  private readonly particles: ParticleField;
+  private readonly steamColor = new THREE.Color(0xffe8cc);
+  private readonly haloColor = new THREE.Color(0xffc23a);
   private readonly puddleMaterial: THREE.MeshStandardMaterial;
-  private readonly ringMaterial: THREE.MeshBasicMaterial;
   private readonly nutMaterial: THREE.MeshStandardMaterial;
   private readonly shadowMaterial: THREE.MeshBasicMaterial;
 
@@ -297,14 +386,64 @@ export class Kitchen {
 
     this.materials = { wood, marble, tile, floor, brass, chrome, dark, ceramic, red, glass, board, coffee };
 
-    this.steamMaterial = new THREE.SpriteMaterial({
-      map: this.soft,
-      color: 0xffe4c0,
-      transparent: true,
-      opacity: 0.15,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
+    this.particles = new ParticleField(scene);
+
+    const anchorShapes: [AnchorKind, THREE.BufferGeometry, THREE.Material][] = [
+      [
+        "screw",
+        anchorGeometry([
+          new THREE.BoxGeometry(0.2, 0.2, 0.02).translate(0, 0, -0.05),
+          new THREE.BoxGeometry(0.2, 0.026, 0.026).translate(-0.1, 0, 0),
+          new THREE.BoxGeometry(0.05, 0.08, 0.08).translate(0.02, 0, 0),
+        ]),
+        this.materials.chrome as THREE.Material,
+      ],
+      [
+        "magnet",
+        anchorGeometry([
+          new THREE.BoxGeometry(0.2, 0.2, 0.02).translate(0, 0, -0.05),
+          new THREE.BoxGeometry(0.13, 0.13, 0.05),
+          new THREE.BoxGeometry(0.04, 0.14, 0.052).translate(-0.035, 0, 0),
+          new THREE.BoxGeometry(0.04, 0.14, 0.052).translate(0.035, 0, 0),
+        ]),
+        this.materials.red as THREE.Material,
+      ],
+      [
+        "ledge",
+        anchorGeometry([
+          new THREE.BoxGeometry(0.2, 0.2, 0.02).translate(0, 0, -0.05),
+          new THREE.BoxGeometry(0.15, 0.028, 0.05),
+          new THREE.BoxGeometry(0.028, 0.16, 0.05).translate(-0.06, -0.075, 0),
+          new THREE.BoxGeometry(0.1, 0.05, 0.02).translate(0, 0.02, -0.03),
+        ]),
+        this.materials.brass as THREE.Material,
+      ],
+    ];
+    for (const [kind, geometry, material] of anchorShapes) {
+      const mesh = new THREE.InstancedMesh(geometry, material, 24);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      scene.add(mesh);
+      this.anchors.set(kind, mesh);
+    }
+
+    const clutterShapes: [PropKind, THREE.BufferGeometry, THREE.Material, number][] = [
+      ["mug", new THREE.CylinderGeometry(0.075, 0.065, 0.12, 10), this.materials.ceramic as THREE.Material, 0.06],
+      ["toaster", new THREE.BoxGeometry(0.3, 0.2, 0.2), this.materials.chrome as THREE.Material, 0.1],
+      ["board", new THREE.BoxGeometry(0.58, 0.026, 0.34), this.materials.board as THREE.Material, 0.013],
+      ["jar", new THREE.CylinderGeometry(0.075, 0.075, 0.24, 10), this.materials.glass as THREE.Material, 0.12],
+      ["bowl", new THREE.SphereGeometry(0.15, 10, 6), this.materials.ceramic as THREE.Material, 0.066],
+    ];
+    for (const [kind, geometry, material, lift] of clutterShapes) {
+      const mesh = new THREE.InstancedMesh(geometry, material, 32);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      scene.add(mesh);
+      this.clutter.set(kind, mesh);
+      this.clutterLift.set(kind, lift);
+    }
+
+
     this.puddleMaterial = new THREE.MeshStandardMaterial({
       map: coffeeTexture(),
       transparent: true,
@@ -313,18 +452,12 @@ export class Kitchen {
       metalness: 0.06,
       depthWrite: false,
     });
-    this.ringMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffb51f,
-      transparent: true,
-      opacity: 0.58,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
     this.nutMaterial = new THREE.MeshStandardMaterial({
-      color: 0xe0ae3c,
-      roughness: 0.26,
-      metalness: 0.9,
-      emissive: 0x2a1a00,
+      color: 0xffcf4a,
+      roughness: 0.22,
+      metalness: 0.85,
+      emissive: 0x8a5400,
+      emissiveIntensity: 1.3,
     });
     this.shadowMaterial = new THREE.MeshBasicMaterial({
       map: this.soft,
@@ -333,6 +466,38 @@ export class Kitchen {
       opacity: 0.45,
       depthWrite: false,
     });
+
+    this.nutInstances = new THREE.InstancedMesh(this.nutGeometry, this.nutMaterial, 24);
+    this.nutInstances.frustumCulled = false;
+    this.nutInstances.count = 0;
+    scene.add(this.nutInstances);
+    this.puddleMesh = new THREE.Mesh(new THREE.CircleGeometry(0.5, 26), this.puddleMaterial);
+    this.puddleMesh.rotation.x = -Math.PI / 2;
+    this.puddleMesh.visible = false;
+    scene.add(this.puddleMesh);
+
+    this.sawGroup = new THREE.Group();
+    {
+      const shape = new THREE.Shape();
+      const teeth = 12;
+      for (let i = 0; i <= teeth * 2; i++) {
+        const angle = (i / (teeth * 2)) * Math.PI * 2;
+        const radius = i % 2 === 0 ? 0.24 : 0.24 * 0.82;
+        const px = Math.cos(angle) * radius;
+        const py = Math.sin(angle) * radius;
+        if (i === 0) shape.moveTo(px, py);
+        else shape.lineTo(px, py);
+      }
+      const disc = new THREE.Mesh(new THREE.ShapeGeometry(shape), this.materials.chrome as THREE.Material);
+      const hub = new THREE.Mesh(this.unitCylinder, this.materials.red as THREE.Material);
+      hub.scale.set(0.055, 0.032, 0.055);
+      hub.rotation.x = Math.PI / 2;
+      this.sawGroup.add(disc, hub);
+    }
+    this.sawGroup.visible = false;
+    scene.add(this.sawGroup);
+
+    this.buildWindowWall(scene);
 
     this.buildStaticRoom();
   }
@@ -374,65 +539,94 @@ export class Kitchen {
     return env;
   }
 
+
+  /** Real windows on the painted wall: frames and sky, spaced along x. */
+  private buildWindowWall(scene: THREE.Scene): void {
+    const sky = (() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas2D unavailable for window sky");
+      const g = ctx.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, "#6fa6cf");
+      g.addColorStop(0.6, "#a9cde3");
+      g.addColorStop(1, "#e8f0ee");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 128);
+      for (let i = 0; i < 7; i++) {
+        ctx.fillStyle = "rgba(255,255,255,0.7)";
+        ctx.beginPath();
+        ctx.ellipse(20 + i * 34, 40 + ((i * 23) % 40), 24, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    })();
+
+    const frameGeometry = mergeParts([
+      new THREE.BoxGeometry(2.5, 0.12, 0.1).translate(0, 0.78, 0),
+      new THREE.BoxGeometry(2.5, 0.12, 0.1).translate(0, -0.78, 0),
+      new THREE.BoxGeometry(0.12, 1.68, 0.1).translate(-1.19, 0, 0),
+      new THREE.BoxGeometry(0.12, 1.68, 0.1).translate(1.19, 0, 0),
+      new THREE.BoxGeometry(0.08, 1.56, 0.08),
+    ]);
+    const frames = new THREE.InstancedMesh(frameGeometry, this.materials.dark as THREE.Material, 12);
+    const skies = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(2.3, 1.44),
+      new THREE.MeshBasicMaterial({ map: sky, fog: true }),
+      12,
+    );
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 12; i++) {
+      dummy.position.set(-4 + i * 6, 1.45, -1.96);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      frames.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(-4 + i * 6, 1.45, -1.98);
+      dummy.updateMatrix();
+      skies.setMatrixAt(i, dummy.matrix);
+    }
+    frames.instanceMatrix.needsUpdate = true;
+    skies.instanceMatrix.needsUpdate = true;
+    frames.frustumCulled = false;
+    skies.frustumCulled = false;
+    scene.add(frames, skies);
+  }
+
   private buildStaticRoom(): void {
     const { scene } = this;
     const tile = this.materials.tile as THREE.MeshStandardMaterial;
     const floorMat = this.materials.floor as THREE.MeshStandardMaterial;
 
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(260, 9), tile);
-    wall.position.set(0, 1.2, -1.5);
-    scene.add(wall);
-
     const backsplash = new THREE.Mesh(new THREE.PlaneGeometry(260, 0.62), tile);
     backsplash.position.set(0, 0.31, -1.485);
     scene.add(backsplash);
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(260, 9), floorMat);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(260, 26), floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, FLOOR_Y, -1.2);
+    floor.position.set(0, FLOOR_Y, 3.0);
     scene.add(floor);
 
-    const wood = this.materials.wood as THREE.Material;
-    const cabinetGeometry = new THREE.BoxGeometry(2.15, 1.1, 0.62);
-    const cabinets = new THREE.InstancedMesh(cabinetGeometry, wood, 58);
-    const handles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.028, 0.04), this.materials.brass as THREE.Material, 58);
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < 58; i++) {
-      dummy.position.set(-10 + i * 4.5, 1.95, -1.19);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      cabinets.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(-10 + i * 4.5, 1.52, -0.86);
-      dummy.updateMatrix();
-      handles.setMatrixAt(i, dummy.matrix);
-    }
-    cabinets.instanceMatrix.needsUpdate = true;
-    handles.instanceMatrix.needsUpdate = true;
-    scene.add(cabinets, handles);
-
-    const lightStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(260, 0.05),
-      new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    lightStrip.position.set(0, 1.39, -0.87);
-    scene.add(lightStrip);
   }
 
-  addPlatform(platform: Platform): BuiltSegment {
+  addPlatform(platform: PlatformSpec): BuiltSegment {
     const group = new THREE.Group();
     const width = platform.endX - platform.startX;
     const mid = (platform.startX + platform.endX) / 2;
     const steam: SteamBit[] = [];
 
-    this.box(group, { x: mid, y: -0.075, z: -0.36, sx: width, sy: 0.15, sz: 1.48, material: this.materials.marble });
-    this.box(group, { x: mid, y: -0.36, z: -0.4, sx: width - 0.01, sy: 0.44, sz: 1.34, material: this.materials.wood });
-    this.box(group, { x: mid, y: -0.014, z: 0.39, sx: width, sy: 0.035, sz: 0.06, material: this.materials.dark });
-    this.box(group, { x: mid, y: 0.045, z: -1.02, sx: width, sy: 0.09, sz: 0.05, material: this.materials.marble });
+    const staticBoxes: StaticBox[] = [];
+    this.recordStatic(staticBoxes, "marble", { x: mid, y: -0.075, z: -0.36, sx: width, sy: 0.15, sz: 1.48, material: this.materials.marble });
+    this.recordStatic(staticBoxes, "wood", { x: mid, y: -0.36, z: -0.4, sx: width - 0.01, sy: 0.44, sz: 1.34, material: this.materials.wood });
+    this.recordStatic(staticBoxes, "dark", { x: mid, y: -0.014, z: 0.39, sx: width, sy: 0.035, sz: 0.06, material: this.materials.dark });
+    this.recordStatic(staticBoxes, "marble", { x: mid, y: 0.045, z: -1.02, sx: width, sy: 0.09, sz: 0.05, material: this.materials.marble });
 
     // Cabinet door seams: two thin recesses per metre-ish.
     const doors = Math.max(2, Math.round(width / 1.1));
     for (let i = 1; i < doors; i++) {
-      this.box(group, {
+      this.recordStatic(staticBoxes, "dark", {
         x: platform.startX + (width / doors) * i,
         y: -0.36,
         z: 0.276,
@@ -443,51 +637,30 @@ export class Kitchen {
       });
     }
 
-    for (const prop of platform.props) {
-      this.buildProp(group, prop, steam);
-    }
-
     const built: BuiltSegment = {
       platform,
       group,
       nutMeshes: [],
       ring: null,
+      saw: null,
       steam,
+      staticBoxes,
+      haloTimer: 0,
     };
 
-    this.buildAnchor(built);
-
-    const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.5, 26), this.puddleMaterial);
-    puddle.rotation.x = -Math.PI / 2;
-    puddle.position.set(platform.puddle.x, FLOOR_Y + 0.008, 0.18);
-    puddle.scale.set(platform.puddle.width, platform.puddle.width * 1.85, 1);
-    group.add(puddle);
-
-    const puddleSteam = this.makeSteam(platform.puddle.x - 0.1, FLOOR_Y + 0.12, 0.14, 0.5);
-    (puddleSteam.sprite.material as THREE.SpriteMaterial).opacity *= 0.3;
-    group.add(puddleSteam.sprite);
-    steam.push(puddleSteam);
-
-    for (let i = 0; i < platform.nuts.length; i++) {
-      const spec = platform.nuts[i];
-      const nut = new THREE.Mesh(this.nutGeometry, this.nutMaterial);
-      nut.position.set(spec.x, spec.y, 0.12);
-      nut.rotation.set(0.2, 0.5 + i, 0.1);
-      // Soft gold halo so the pickup reads as a pickup, not a floating screw.
-      const halo = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: this.soft,
-          color: 0xffc23a,
-          transparent: true,
-          opacity: 0.3,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      );
-      halo.scale.set(0.4, 0.4, 1);
-      nut.add(halo);
-      group.add(nut);
-      built.nutMeshes.push(nut);
+    if (platform.anchor.y < 0.18) {
+      staticBoxes.push({
+        key: "brass",
+        spec: {
+          x: platform.anchor.x - 0.055,
+          y: (platform.anchor.y + 0.02) / 2,
+          z: 0.35,
+          sx: 0.026,
+          sy: 0.02 - platform.anchor.y + 0.16,
+          sz: 0.026,
+          material: this.materials.brass,
+        },
+      });
     }
 
     this.scene.add(group);
@@ -495,152 +668,108 @@ export class Kitchen {
     return built;
   }
 
-  private buildAnchor(built: BuiltSegment): void {
-    const { anchor } = built.platform;
-    const group = built.group;
-    const brass = this.materials.brass as THREE.Material;
-    const chrome = this.materials.chrome as THREE.Material;
-    const dark = this.materials.dark as THREE.Material;
-    const red = this.materials.red as THREE.Material;
 
-    if (anchor.y < 0.18) {
-      this.box(group, {
-        x: anchor.x - 0.055,
-        y: (anchor.y + 0.02) / 2,
-        z: 0.35,
-        sx: 0.026,
-        sy: 0.02 - anchor.y + 0.16,
-        sz: 0.026,
-        material: brass,
-      });
+
+  private recordStatic(list: StaticBox[], key: StaticBox["key"], spec: BoxSpec): void {
+    list.push({ key, spec });
+  }
+
+  /** Rebuild the merged counter shell; called only when platforms are added or removed. */
+  rebuildStatic(): void {
+    const byKey = new Map<string, BoxSpec[]>();
+    for (const segment of this.built) {
+      for (const entry of segment.staticBoxes) {
+        let list = byKey.get(entry.key);
+        if (!list) {
+          list = [];
+          byKey.set(entry.key, list);
+        }
+        list.push(entry.spec);
+      }
+    }
+    for (const mesh of this.merged.values()) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.merged.clear();
+    for (const [key, list] of byKey) {
+      const mesh = new THREE.Mesh(mergeBoxes(list), this.materials[key] as THREE.Material);
+      this.scene.add(mesh);
+      this.merged.set(key, mesh);
     }
 
-    const mount = new THREE.Group();
-    mount.position.set(anchor.x, anchor.y, 0.36);
+    const kindCounts = new Map<AnchorKind, number>();
+    for (const segment of this.built) {
+      const anchor = segment.platform.anchor;
+      this.anchorDummy.position.set(anchor.x, anchor.y, 0.36);
+      this.anchorDummy.rotation.set(0, 0, 0);
+      this.anchorDummy.scale.setScalar(1);
+      this.anchorDummy.updateMatrix();
+      const mesh = this.anchors.get(anchor.kind);
+      if (mesh) {
+        const slot = kindCounts.get(anchor.kind) ?? 0;
+        mesh.setMatrixAt(slot, this.anchorDummy.matrix);
+        kindCounts.set(anchor.kind, slot + 1);
+      }
+    }
+    for (const [kind, mesh] of this.anchors) {
+      mesh.count = kindCounts.get(kind) ?? 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
 
-    if (anchor.kind === "screw") {
-      const shaft = new THREE.Mesh(this.unitCylinder, chrome);
-      shaft.scale.set(0.014, 0.2, 0.014);
-      shaft.rotation.z = Math.PI / 2;
-      shaft.position.x = -0.1;
-      const head = new THREE.Mesh(this.unitCylinder, brass);
-      head.scale.set(0.042, 0.028, 0.042);
-      head.rotation.z = Math.PI / 2;
-      mount.add(shaft, head);
-    } else if (anchor.kind === "magnet") {
-      const body = new THREE.Mesh(this.unitBox, red);
-      body.scale.set(0.13, 0.13, 0.05);
-      const poleA = new THREE.Mesh(this.unitBox, chrome);
-      poleA.scale.set(0.045, 0.14, 0.052);
-      poleA.position.x = -0.035;
-      const poleB = poleA.clone();
-      poleB.position.x = 0.035;
-      mount.add(body, poleA, poleB);
+    const propCounts = new Map<PropKind, number>();
+    for (const segment of this.built) {
+      for (const prop of segment.platform.props) {
+        const mesh = this.clutter.get(prop.kind);
+        if (!mesh) continue;
+        const slot = propCounts.get(prop.kind) ?? 0;
+        if (slot >= 32) continue;
+        this.anchorDummy.position.set(prop.x, this.clutterLift.get(prop.kind) ?? 0, prop.z);
+        this.anchorDummy.rotation.set(0, prop.rotation, 0);
+        this.anchorDummy.scale.setScalar(prop.scale);
+        this.anchorDummy.updateMatrix();
+        mesh.setMatrixAt(slot, this.anchorDummy.matrix);
+        propCounts.set(prop.kind, slot + 1);
+      }
+    }
+    for (const [kind, mesh] of this.clutter) {
+      mesh.count = propCounts.get(kind) ?? 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** The renderer tells the room where the player is, for pooled hazards. */
+  setFocus(x: number): void {
+    this.focusX = x;
+  }
+
+  private placeHazards(): void {
+    let puddle: PlatformSpec | null = null;
+    let saw: PlatformSpec | null = null;
+    for (const segment of this.built) {
+      const p = segment.platform;
+      if (p.puddle && p.puddle.x > this.focusX - 3 && (!puddle || p.puddle.x < puddle.puddle!.x)) puddle = p;
+      if (p.saw && p.saw.x > this.focusX - 3 && (!saw || p.saw.x < saw.saw!.x)) saw = p;
+    }
+    if (puddle?.puddle) {
+      this.puddleMesh.visible = true;
+      this.puddleMesh.position.set(puddle.puddle.x, FLOOR_Y + 0.008, 0.18);
+      this.puddleMesh.scale.set(puddle.puddle.width, puddle.puddle.width * 1.85, 1);
     } else {
-      const lip = new THREE.Mesh(this.unitBox, brass);
-      lip.scale.set(0.15, 0.028, 0.05);
-      const drop = new THREE.Mesh(this.unitBox, brass);
-      drop.scale.set(0.028, 0.16, 0.05);
-      drop.position.set(-0.06, -0.075, 0);
-      const plate = new THREE.Mesh(this.unitBox, dark);
-      plate.scale.set(0.1, 0.05, 0.02);
-      plate.position.set(0, 0.02, -0.03);
-      mount.add(lip, drop, plate);
+      this.puddleMesh.visible = false;
     }
-
-    const ring = new THREE.Mesh(this.ringGeometry, this.ringMaterial);
-    ring.position.copy(mount.position);
-    group.add(mount, ring);
-    built.ring = ring;
-  }
-
-  private buildProp(group: THREE.Group, spec: { kind: PropKind; x: number; z: number; scale: number; rotation: number }, steam: SteamBit[]): void {
-    const y = 0;
-    const s = spec.scale;
-    const ceramic = this.materials.ceramic as THREE.Material;
-    const dark = this.materials.dark as THREE.Material;
-    const chrome = this.materials.chrome as THREE.Material;
-    const brass = this.materials.brass as THREE.Material;
-    const glass = this.materials.glass as THREE.Material;
-    const board = this.materials.board as THREE.Material;
-
-    if (spec.kind === "mug") {
-      const cup = new THREE.Mesh(this.unitCylinder, ceramic);
-      cup.scale.set(0.075 * s, 0.12 * s, 0.075 * s);
-      cup.position.set(spec.x, y + 0.06 * s, spec.z);
-      const coffee = new THREE.Mesh(this.unitCylinder, this.materials.coffee as THREE.Material);
-      coffee.scale.set(0.064 * s, 0.004, 0.064 * s);
-      coffee.position.set(spec.x, y + 0.117 * s, spec.z);
-      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.045 * s, 0.011 * s, 5, 10), ceramic);
-      handle.position.set(spec.x + 0.077 * s, y + 0.065 * s, spec.z);
-      group.add(cup, coffee, handle);
-      const bit = this.makeSteam(spec.x, y + 0.28 * s, 0.17 * s, Math.random() * 6);
-      group.add(bit.sprite);
-      steam.push(bit);
-    } else if (spec.kind === "toaster") {
-      const body = new THREE.Mesh(this.unitBox, chrome);
-      body.scale.set(0.3 * s, 0.2 * s, 0.2 * s);
-      body.position.set(spec.x, y + 0.1 * s, spec.z);
-      const slots = new THREE.Mesh(this.unitBox, dark);
-      slots.scale.set(0.24 * s, 0.016, 0.135 * s);
-      slots.position.set(spec.x, y + 0.203 * s, spec.z);
-      const lever = new THREE.Mesh(this.unitBox, dark);
-      lever.scale.set(0.018, 0.06, 0.018);
-      lever.position.set(spec.x + 0.17 * s, y + 0.11 * s, spec.z);
-      group.add(body, slots, lever);
-    } else if (spec.kind === "board") {
-      const cutting = new THREE.Mesh(this.unitBox, board);
-      cutting.scale.set(0.58 * s, 0.026, 0.34 * s);
-      cutting.position.set(spec.x, y + 0.013, spec.z);
-      cutting.rotation.y = spec.rotation * 0.5;
-      const bread = new THREE.Mesh(this.unitBox, this.materials.ceramic as THREE.Material);
-      bread.scale.set(0.2 * s, 0.06 * s, 0.12 * s);
-      bread.position.set(spec.x + 0.03, y + 0.052, spec.z);
-      bread.rotation.y = 0.3;
-      group.add(cutting, bread);
-    } else if (spec.kind === "jar") {
-      const jar = new THREE.Mesh(this.unitCylinder, glass);
-      jar.scale.set(0.075 * s, 0.18 * s, 0.075 * s);
-      jar.position.set(spec.x, y + 0.09 * s, spec.z);
-      const lid = new THREE.Mesh(this.unitCylinder, brass);
-      lid.scale.set(0.08 * s, 0.026, 0.08 * s);
-      lid.position.set(spec.x, y + 0.19 * s, spec.z);
-      const fill = new THREE.Mesh(this.unitCylinder, this.nutMaterial);
-      fill.scale.set(0.062 * s, 0.11 * s, 0.062 * s);
-      fill.position.set(spec.x, y + 0.07 * s, spec.z);
-      group.add(jar, lid, fill);
+    if (saw?.saw) {
+      this.sawGroup.visible = true;
+      this.sawGroup.position.set(saw.saw.x, saw.saw.y + 0.17, 0.16);
     } else {
-      const bowl = new THREE.Mesh(this.unitSphere, ceramic);
-      bowl.scale.set(0.15 * s, 0.075 * s, 0.15 * s);
-      bowl.position.set(spec.x, y + 0.066 * s, spec.z);
-      const fruitA = new THREE.Mesh(this.unitSphere, this.materials.red as THREE.Material);
-      fruitA.scale.setScalar(0.048 * s);
-      fruitA.position.set(spec.x - 0.036 * s, y + 0.115 * s, spec.z + 0.01);
-      const fruitB = new THREE.Mesh(this.unitSphere, this.materials.brass as THREE.Material);
-      fruitB.scale.setScalar(0.042 * s);
-      fruitB.position.set(spec.x + 0.045 * s, y + 0.108 * s, spec.z - 0.02);
-      group.add(bowl, fruitA, fruitB);
+      this.sawGroup.visible = false;
     }
-  }
-
-  private makeSteam(x: number, y: number, scale: number, phase: number): SteamBit {
-    const material = this.steamMaterial.clone();
-    material.opacity = 0.1 + Math.random() * 0.06;
-    const sprite = new THREE.Sprite(material);
-    sprite.position.set(x, y, 0.05);
-    sprite.scale.set(scale * 2.4, scale * 3.2, 1);
-    return { sprite, baseY: y, phase };
-  }
-
-  private box(group: THREE.Group, spec: BoxSpec): void {
-    const mesh = new THREE.Mesh(this.unitBox, spec.material);
-    mesh.position.set(spec.x, spec.y, spec.z);
-    mesh.scale.set(spec.sx, spec.sy, spec.sz);
-    group.add(mesh);
   }
 
   update(dt: number, elapsed: number): void {
+    this.placeHazards();
     for (const segment of this.built) {
+      if (segment.saw) segment.saw.rotation.z += dt * 7;
       const { ring } = segment;
       if (ring) {
         const pulse = 1 + Math.sin(elapsed * 3.4 + segment.platform.index) * 0.12;
@@ -649,28 +778,58 @@ export class Kitchen {
       }
       for (let i = 0; i < segment.steam.length; i++) {
         const bit = segment.steam[i];
-        const rise = (elapsed * 0.16 + bit.phase) % 1;
-        bit.sprite.position.y = bit.baseY + rise * 0.34;
-        bit.sprite.position.x += Math.sin(elapsed * 1.2 + bit.phase * 4) * dt * 0.02;
-        const mat = bit.sprite.material as THREE.SpriteMaterial;
-        mat.opacity = 0.16 * Math.sin(rise * Math.PI);
+        bit.timer -= dt;
+        if (bit.timer <= 0) {
+          bit.timer = 0.34 + bit.phase * 0.03;
+          this.particles.spawn(
+            bit.x + Math.sin(elapsed + bit.phase) * 0.05,
+            bit.y,
+            bit.z,
+            bit.scale,
+            0.9,
+            this.steamColor,
+            0.34,
+          );
+        }
       }
-      for (let i = 0; i < segment.nutMeshes.length; i++) {
-        const nut = segment.nutMeshes[i];
-        nut.rotation.y = elapsed * 1.6 + i;
-        nut.rotation.x = 0.2 + Math.sin(elapsed * 2.2 + i) * 0.15;
+      segment.haloTimer -= dt;
+      const haloDue = segment.haloTimer <= 0;
+      if (haloDue) segment.haloTimer = 0.7;
+      for (let i = 0; i < segment.platform.nuts.length; i++) {
+        const spec = segment.platform.nuts[i];
+        if (haloDue && !spec.taken) {
+          this.particles.spawn(spec.x, spec.y, 0.12, 1.1, 1.4, this.haloColor, 0);
+        }
       }
     }
+    let nutSlot = 0;
+    for (const segment of this.built) {
+      const nuts = segment.platform.nuts;
+      for (let i = 0; i < nuts.length && nutSlot < 24; i++) {
+        const spec = nuts[i];
+        this.anchorDummy.position.set(spec.x, spec.y, 0.12);
+        this.anchorDummy.rotation.set(0.2, 0.5 + i, 0.1);
+        this.anchorDummy.scale.setScalar(spec.taken ? 0.001 : 1);
+        this.anchorDummy.updateMatrix();
+        this.nutInstances.setMatrixAt(nutSlot++, this.anchorDummy.matrix);
+      }
+    }
+    this.nutInstances.count = nutSlot;
+    this.nutInstances.instanceMatrix.needsUpdate = true;
+    this.particles.update(dt);
   }
 
-  removeBefore(x: number): void {
+  removeBefore(x: number): boolean {
+    let removed = false;
     for (let i = this.built.length - 1; i >= 0; i--) {
       const segment = this.built[i];
       if (segment.platform.endX < x - 15) {
         this.scene.remove(segment.group);
         this.built.splice(i, 1);
+        removed = true;
       }
     }
+    return removed;
   }
 
   clear(): void {
@@ -678,6 +837,11 @@ export class Kitchen {
       this.scene.remove(segment.group);
     }
     this.built.length = 0;
+    for (const mesh of this.merged.values()) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.merged.clear();
   }
 
   createShadow(): THREE.Mesh {
