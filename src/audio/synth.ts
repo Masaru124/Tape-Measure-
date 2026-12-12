@@ -203,6 +203,75 @@ export class AudioSynth {
     }
   }
 
+  /** Steam vent burst: a hissing noise swell. */
+  steam(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime;
+    const length = Math.floor(ctx.sampleRate * 0.45);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      data[i] = (Math.random() * 2 - 1) * (1 - t) ** 1.6;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.setValueAtTime(900, now);
+    filter.frequency.linearRampToValueAtTime(2600, now + 0.4);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(now);
+    source.stop(now + 0.46);
+  }
+
+  /** Ladle bowl on steel: a bright clang with a short tail. */
+  clang(): void {
+    this.ping(1480, 0.2, 0.5);
+    this.ping(2320, 0.13, 0.34);
+    this.ping(760, 0.1, 0.22);
+    this.burst(0.08, 3200, 0.09, 0.2);
+  }
+
+  /** Rolling can: a rattling bounce. */
+  rattle(): void {
+    this.burst(0.1, 700, 0.12, 0.16);
+    this.ping(340, 0.12, 0.14);
+    this.ping(290, 0.1, 0.18, 0.09);
+    this.burst(0.09, 1100, 0.08, 0.12);
+  }
+
+  /** Honey: a wet squelch. */
+  squelch(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(70, now + 0.26);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  /** The sponge saved the run: a short rising sting. */
+  save(): void {
+    this.ping(523.25, 0.18, 0.2);
+    this.ping(783.99, 0.16, 0.22, 0.09);
+    this.ping(1046.5, 0.14, 0.3, 0.18);
+  }
+
   /** The blade folds: a short falling triangle plus a damp thud. */
   fold(): void {
     const ctx = this.ctx;

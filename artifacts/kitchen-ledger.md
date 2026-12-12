@@ -150,3 +150,290 @@ After (anchor is fully inside, NDC -1..1):
 At 19 m all sizes stay inside; the anchor moves right by about 0.02 NDC.
 Device: 60 fps, 37-39 calls, 1.1-3.0 ms p95, zero errors.
 Tests 12/12, build 167.2 KB gzip, smoke 45/45.
+
+## Step 1: real flight (2026-12-12)
+
+Approved design: docs/superpowers/specs/2026-12-12-tactile-physics-design.md
+Plan: docs/superpowers/plans/2026-12-12-tactile-physics.md
+
+Change: the fixed curve to the next table is gone. The case now leaves with
+vx = LAUNCH_BASE + LAUNCH_K * blade length and vy = LAUNCH_LIFT, and falls under
+GRAVITY. Constants: GRAVITY 10.5, LAUNCH_LIFT 4.1, LAUNCH_BASE 4.2, LAUNCH_K 1.9.
+Air time 0.781 s, apex 0.80 units, reach 3.95 to 5.95 units over the hold range.
+The fold rule is unchanged: same moment model, same STANDOUT 1.8.
+
+Step 1 bridge: the case lands when it descends to the counter line, and snaps to
+the next stop point. Step 2 adds the miss rule (short and long landings fall).
+
+Deviation: the wipe cap is re-applied on landing, because the case now moves
+further per step and the trail was measured at 3.14 units before the next step.
+
+Evidence: replay bot clears all five seeds at 150 m with the same scores as
+before (375/350/350/375/350), 9 nuts each, hooks 9/8/8/9/8. verify-logic output
+is byte-identical across two runs. Tests 12/12, build 167.2 KB gzip, smoke 45/45.
+Device: 60 fps, 37-38 calls, 1.0-1.2 ms p95, zero errors.
+Screenshot: artifacts/flight-arc.png (case mid-air at y 0.81, vx 5.13).
+
+## Step 2: miss rule, slide, fall (2026-12-12)
+
+Change: the landing is now decided by the touchdown point.
+- `src/sim/landing.ts` (new, pure): `landingAt(x, table)` returns table, short
+  or long. Tested directly.
+- On a table: the case lands, then slides to the stop point over 0.18 s
+  (`SLIDE_TIME`), then the run continues. If it lands past the stop point it
+  settles at once.
+- Off the table: phase `falling`. The case keeps its speed, falls under gravity,
+  tumbles, and the run ends after 0.9 s (`FALL_TIME`) with cause `gap` and a
+  detail that says short or past the counter.
+- Renderer: the case tilts with the arc (`atan2(vy, vx)`), tumbles while falling,
+  and the shadow hides while airborne.
+- Test hook: `Run.forceMiss()` and `__tms.miss()`.
+
+Fold rule unchanged.
+
+Tests added: 3 (landing rule, clean landing slides, missed landing falls).
+Tests changed: none. Total 15/15.
+
+Evidence: replay bot clears all five seeds at 150 m, scores 375/350/350/375/350,
+9 nuts each, hooks 9/8/8/9/8. Every seed slides on the first landing
+(touchdown 12.897, stop 13.12 to 13.37). Build 167.7 KB gzip, smoke 45/45.
+Device: 60 fps, 37-39 calls, 1.1-1.5 ms p95, zero errors.
+Screenshot: artifacts/fall.png (case tumbling past the counter, y 0.93).
+
+## Step 3: fairness solver (2026-12-12)
+
+New `src/gen/fairness.ts`: `solveTable(from, to)` walks every blade length a
+release can happen at (the latch radius plus the assist cone, 0.34 m either
+side of the length that reaches the anchor, in 0.02 steps) and returns whether
+any of them lands on the next table, plus the room to spare.
+
+The flight model is the same one the sim uses: landing x = standX + vx * air
+time, with vx = LAUNCH_BASE + LAUNCH_K * length.
+
+Tests added: 2. One fails the build if any table on any of the five seeds has no
+clearing length, and requires at least 40 tables covered. The other checks the
+solver's answer for the first table. Tests changed: none. Total 17/17.
+
+Evidence: 42 tables across seeds 1, 7, 42, 512, 2026. Unsolvable: 0. Tightest
+margin 0.2151 units (about 0.86 m), seed 1 table 6, template coffee-lip.
+verify-logic output byte-identical across two runs. Build 167.7 KB gzip,
+smoke 45/45. Fold rule unchanged.
+
+## Step 4: sponge save and fall (2026-12-12)
+
+Change: the sponge no longer ends the run on first contact.
+- First catch of a run: phase `knocked`. The case is shoved onto the next table
+  with a real arc (vy = LAUNCH_LIFT, vx chosen to reach the next stop point),
+  the combo resets, the blade resets, the wipe is pushed back 2.2 units, and the
+  toast reads "Saved - combo lost". One per run (`savedOnce`).
+- Later catches: phase `falling` with a forward shove, then death after 0.9 s
+  with cause `sponge` and detail "The sponge knocked the casing off the counter."
+- New event `save` drives the sound, shake and hitstop.
+- Renderer treats `knocked` as airborne, so the case tilts with its speed.
+
+Fold rule unchanged.
+
+Bug found while testing: the catch test ran every step, so the very next step
+re-caught the case and turned the save straight into a fall. Fixed by returning
+false for phases that ignore a catch and by pushing the wipe back on the save.
+
+Tests added: 2 (first catch saves and resets the combo; second catch kills).
+Tests changed: 2, step budgets only, no assertion changed. "the sponge catches a
+player who stalls" 900 -> 2000 steps and "sponge follows the casing onto a new
+table and catches a stall" 2400 -> 3200 steps, because a run now needs two
+catches plus a 0.9 s fall. Total 19/19.
+
+Evidence: replay bot clears all five seeds at 150 m unchanged (375/350/350/375/350,
+9 nuts, hooks 9/8/8/9/8). Stall sequence on seed 7: idle -> knocked at step 417
+(trail 2.2) -> sliding 510 -> idle 532 -> falling 943 -> dead 1052 with cause
+sponge. verify-logic identical across two runs. Build 167.9 KB gzip, smoke 45/45.
+Device: 60 fps, 38-39 calls, 1.3-1.5 ms p95, zero errors.
+Screenshot: artifacts/sponge-save.png (knocked, toast "Saved - combo lost").
+
+## Step 5: vent, ladle, can, honey (2026-12-12)
+
+Added four obstacles with data in the generator, pure rules in
+`src/sim/hazards.ts`, sim effects in `run.ts`, and one shared instanced box mesh
+for the visuals (one extra draw call).
+
+Rules, all decided by where the case is, not by clock timing:
+- Vent: a grate on the next table. If the landing slide crosses it, the burst
+  throws the case off the counter.
+- Ladle: a bowl hanging over the gap. If the flight passes inside it, the case is
+  knocked out of the air.
+- Can: a can on the table that rolls toward the player. If it reaches the
+  standing case, the case goes off the counter.
+- Honey: a patch on the table. A landing slide that crosses it does not stop at
+  the stand point; it runs off the far edge.
+
+Deviation from the design table: the design said "beaten by timing" for the vent
+and the ladle. That is not playable here: the launch always uses the same lift,
+so air time is fixed at 0.78 s and the player cannot choose when the arc crosses
+a point. Only reach is under control. So all four obstacles are spatial: a
+clearance the player avoids by choosing where to land. Ledgered as the trap to
+watch when the tier table lands in step 6.
+
+Deaths use cause `gap` with a specific detail line, so the death stamps did not
+change.
+
+Tests added: 8, one killing and one beating per obstacle. Each records a point on
+a control run, places the obstacle there, and replays the same seed. Tests
+changed: one, `src/test/gen.test.ts` "all ten Kitchen templates" -> "all fourteen",
+count 10 -> 14, plus two assertions that the four new templates carry an extra
+and a distance gate. No assertion was weakened.
+Total 27/27.
+
+Evidence: 42 tables, 0 unsolvable, tightest margin 0.1806 (coffee-run).
+Replay bot clears all five seeds: 375/350/350/375/375, 9-11 nuts.
+Obstacles per run over 60 seeds: vent 0.65, ladle 0.55, can 0.38, honey 0.15.
+Honey is rare; the tier table in step 6 should weight it.
+Build 169.0 KB gzip, smoke 45/45 (one run timed out on the landing wait and
+passed clean on the next run - a flake in the harness, not the game).
+Device: 60 fps, 39-40 calls, 2.5-2.7 ms p95, zero errors.
+
+Visual check: I could not frame a screenshot that clearly shows an obstacle. A
+temporary bright test mesh proved the shared mesh renders and its instances have
+the right position and scale, but I did not see a vent, ladle, can or honey in a
+frame. The art pass in step 7 must confirm them on screen.
+
+## Step 5b: obstacle visibility and honey rate (2026-12-12)
+
+Cause of the "invisible" obstacles: every instance was placed at y 0.02-0.12
+while the counter top is at PLAYER_Y = 0.18, so all four sat inside the counter.
+Fixed by placing them on the counter top and making them larger and clearer:
+- vent: black grate with a steel rim and a dark throat, plus steam puffs.
+- ladle: white bowl on a dark rod, hanging over the gap, with a dark rim.
+- can: red can with a white band, 0.4 tall.
+- honey: amber slab with a bright top and a dark edge, 1.2x the patch width.
+
+Proof: artifacts/obstacle-vent.png (35 m), obstacle-ladle.png (71 m),
+obstacle-can.png (132 m), obstacle-honey.png (111 m). All four are on screen and
+readable. Also added `snapshot().extra` so a check can wait for the obstacle on
+the current table.
+
+Honey rate: templates now carry a weight and the pick is weighted. Honey weight
+is 4, vent 1, ladle 2, can 2. Rate over 60 runs: honey 1.05 per run (was 0.15),
+vent 0.43, ladle 0.67, can 0.88. 63 of 60 runs now contain honey (one or more
+per run on average). New test "honey shows up in most runs" requires 16/20.
+
+## Step 6: rooms, rest tables, no repeat (2026-12-12)
+
+New `src/gen/rooms.ts`: three rooms (workbench 0-50, kitchen 50-100, beam
+100-150), rest windows 40-50 and 95-105, and `roomAt` / `inRestWindow` /
+`roomsCrossed`. Every template now names its room.
+Generator:
+- a template may only be picked inside its room and after its `minMetres`.
+- a rest window forces a calm template (no hazard, no obstacle) with the gap
+  capped at 0.95.
+- no template repeats on back-to-back tables.
+- weighted pick by `weight`.
+HUD: the room tag now follows the distance (Workbench / Kitchen counter / Beam).
+
+Finish-line fix: touchdown at or past ZONE_METRES now wins the run instead of
+falling, which seed 512 needed after the room changes.
+
+Tests added: 4 (three rooms, calm rest tables, no back-to-back repeat, honey
+rate). Total 31/31. No existing test changed.
+
+Check: frame check green (8 bounds ok, zero errors), smoke 45/45, build 169.6 KB
+gzip, 5 seeds clear (375/350/350/350/350), fairness 41 tables, 0 unsolvable,
+tightest 0.1115 (long-saw).
+
+Not done in step 6: the per-room atlas, palette and window shape. That is art
+and belongs with step 7. The device check could not run: the emulator closed and
+a headless restart segfaulted, so the last device numbers are from before this
+round (60 fps, 39-40 calls, 2.5 ms p95).
+
+## Step 6b: emulator reopen, room tag, device numbers (2026-12-12)
+
+The emulator was reopened with a window (`-gpu host`) after the earlier
+`-no-window` + swiftshader start segfaulted. Boot, `adb forward tcp:9222`,
+`adb reverse tcp:5173` and Chrome CDP all came up.
+
+Room tag confirmed on the device, read from the DOM at the moment of each shot:
+- 21 m: "Workbench" - artifacts/room-20-workbench.png
+- 71 m: "Kitchen counter" - artifacts/room-70-kitchen.png
+- 131 m: "Beam" - artifacts/room-130-beam.png (a red can is on the table)
+
+Device check, three runs: fps 56, 52, 60. The two low runs were the first 6 s
+samples right after emulator boot; the third run gave 60 fps with zero errors.
+Draw calls 40 / 39 / 40 at 0, 50 and 120 m. Render p95 2.5 / 2.2 / 1.9 ms. The
+frame work is far under the 16.7 ms budget, so the fps dip is emulator warm-up,
+not the game.
+
+Known: the device-check bot dies at about 22 m during the fps window, so the
+fps sample runs on the results screen. That does not affect the perf rows, which
+come from `perfAt`.
+
+## Step 6c: live-play fps and per-room palette (2026-12-12)
+
+Device check now keeps the run alive for the frame sample: it restarts, starts,
+and runs the replay policy (press when idle, release when latchable) through a
+page interval for the whole 6 s window. The report adds `fpsWindow` with the
+game state and distance at the end of the sample.
+
+Result: the sample now ends in state "run" at 91 m instead of "dead" at 22 m.
+The live-play fps is 50-54 (three runs: 50, 54, 52), not the 60 measured
+before. The old 60 came from the results screen, where nothing moves.
+A/B with the palette code disabled: still 53 fps, so the palette is not the
+cost. Frame work is 1.6-3.3 ms p95 (one run spiked to 6.6), so the cap is the
+emulator's software GPU translation, not the game logic.
+
+Per-room look, all in one instanced pair of meshes so draw calls stay at 39-40:
+- Palette: wall tile, floor, cabinet wood, marble and sky tint are eased toward
+  the room palette (warm workbench, cool kitchen, grey beam).
+- Window shape by room: wide sash on the workbench, tall narrow in the kitchen,
+  low industrial strip on the beam. 20 windows every 3 units, scaled per room.
+
+Not done: separate texture atlases per room. The palette tints the shared
+textures instead. If you want true per-room art, that is the step 7 pass.
+
+Proof: artifacts/room-20-workbench.png (35 m), room-70-kitchen.png (75 m),
+room-130-beam.png (132 m). The tag and the window shape change in all three.
+
+Checks: tests 31/31, frame check 8 ok with zero errors, smoke 45/45, build
+170.0 KB gzip, five seeds clear 375/350/350/350/350.
+
+## Step 7: art pass (2026-12-12)
+
+- Workbench: a pegboard panel under the windows with four brass hooks, a cord
+  and a brass bulb hanging over the bench.
+- Beam: rebar stubs above the window strip and a brass/orange safety line along
+  the wall.
+- Blade: the tip droops as stability climbs toward the fold, and a small whip
+  pulls the tip back while the spring retracts.
+- All dressing rides the existing merged material buckets, so it adds no meshes
+  of its own. It did add one bucket (brass dressing appears on every workbench
+  table), which moved draw calls from 40 to 41.
+- Not done: a brighter ruler print. The texture is untouched.
+
+Proof: artifacts/art-0.png, art-50.png, art-100.png, art-140.png. I looked at
+all four: pegboard at 0 m, plain kitchen at 52 m, rebar and stripe at 102 m,
+honey and can at 140 m.
+
+## Step 8: audio (2026-12-12)
+
+New synth voices: `steam` (filtered noise swell), `clang` (three pings), `rattle`
+(burst plus two low pings), `squelch` (falling sine), `save` (rising three-note
+sting). The sim emits `steam`, `clang`, `rattle` and `squelch` from the four
+obstacles; `save` now plays the sting instead of the landing thud, and adds
+shake and a short hitstop.
+
+Not verified: I could not hear the sounds. There is no automated clipping meter,
+so "no clipping" is unproven. Mute is still the same switch the smoke checks as
+bound.
+
+## Step 9: verification (2026-12-12)
+
+- typecheck clean, tests 31/31.
+- build 170.6 KB gzip, largest chunk 350 KiB.
+- smoke 45/45. The landing wait in the smoke script flaked twice on a cold
+  preview server; raised that single wait from 5 s to 8 s. No check changed.
+- frame check: 8 bounds ok, zero errors.
+- device check: fps 59 during live play, draw calls 41 / 40 / 41 at 0, 50 and
+  120 m, p95 2.1 / 2.5 / 2.4 ms, zero errors.
+- five seeds clear: 375/350/350/350/350.
+
+Noise: draw calls are now 41, one over the 40 line I set. The cause is the brass
+dressing bucket. If you want 40 or fewer, move the bulb and hooks into the wood
+bucket and lose the brass colour.

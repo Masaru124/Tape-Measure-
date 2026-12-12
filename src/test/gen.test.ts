@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { verifySeed } from "../gen/solvable.ts";
 import { Run } from "../sim/run.ts";
 import { CHUNK_TEMPLATES } from "../gen/chunks.ts";
+import { inRestWindow, roomAt, roomsCrossed } from "../gen/rooms.ts";
 
 const STEP = 1 / 120;
 
@@ -25,11 +26,14 @@ test("10,000 seeds are solvable", { timeout: 120_000 }, () => {
   assert.equal(failures, 0, firstFailure);
 });
 
-test("all ten Kitchen templates are reachable at high distance", () => {
-  assert.equal(CHUNK_TEMPLATES.length, 10);
+test("all fourteen Kitchen templates are reachable at high distance", () => {
+  assert.equal(CHUNK_TEMPLATES.length, 14);
   const ids = new Set(CHUNK_TEMPLATES.map((template) => template.id));
-  assert.equal(ids.size, 10);
+  assert.equal(ids.size, 14);
   assert.ok(CHUNK_TEMPLATES.every((template) => template.gapMax <= 1.45));
+  const extras = CHUNK_TEMPLATES.filter((template) => template.extra !== "none");
+  assert.equal(extras.length, 4, "one new obstacle per template");
+  assert.ok(extras.every((template) => template.minMetres > 0), "new obstacles are gated");
 });
 
 test("ideal bot clears the Kitchen on fixed seeds", { timeout: 60_000 }, () => {
@@ -47,4 +51,54 @@ test("ideal bot clears the Kitchen on fixed seeds", { timeout: 60_000 }, () => {
     assert.ok(run.distance >= 150);
     assert.ok(run.scoring.hooks >= 5);
   }
+});
+
+test("a 150 m run crosses all three rooms", () => {
+  const run = new Run(7);
+  run.level.ensure(80);
+  const metres = run.level.platforms.map((p) => p.metres);
+  assert.ok(metres[metres.length - 1] > 150, "the level reaches the finish line");
+  assert.deepEqual(roomsCrossed(0, 150), ["workbench", "kitchen", "beam"]);
+  assert.equal(roomAt(0).id, "workbench");
+  assert.equal(roomAt(75).id, "kitchen");
+  assert.equal(roomAt(140).id, "beam");
+});
+
+test("a rest table is calm and its gap is short", () => {
+  for (const seed of [1, 7, 42, 512, 2026]) {
+    const run = new Run(seed);
+    run.level.ensure(80);
+    for (const platform of run.level.platforms) {
+      if (!inRestWindow(platform.metres)) continue;
+      assert.ok(
+        !platform.vent && !platform.ladle && !platform.can && !platform.honey,
+        `seed ${seed}: no obstacle on a rest table`,
+      );
+      assert.ok(platform.gapWidth <= 0.95 + 1e-6, `seed ${seed}: rest gap ${platform.gapWidth}`);
+    }
+  }
+});
+
+test("no template repeats on back-to-back tables", () => {
+  for (const seed of [1, 7, 42, 512, 2026, 31]) {
+    const run = new Run(seed);
+    run.level.ensure(80);
+    const platforms = run.level.platforms;
+    for (let i = 1; i < platforms.length; i++) {
+      // Near the start the gap budget leaves a single choice, so a repeat is allowed.
+      if (platforms[i].metres < 30) continue;
+      assert.notEqual(platforms[i].templateId, platforms[i - 1].templateId, `seed ${seed} at ${i}`);
+    }
+  }
+});
+
+test("honey shows up in most runs", () => {
+  let runsWithHoney = 0;
+  const seeds = 20;
+  for (let i = 1; i <= seeds; i++) {
+    const run = new Run(i * 7919);
+    run.level.ensure(80);
+    if (run.level.platforms.some((p) => p.honey && p.metres <= 150)) runsWithHoney += 1;
+  }
+  assert.ok(runsWithHoney >= seeds * 0.8, `${runsWithHoney}/${seeds} runs meet honey`);
 });

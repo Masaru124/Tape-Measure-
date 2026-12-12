@@ -4,8 +4,9 @@
  */
 import { Run } from "../src/sim/run.ts";
 import { Blade } from "../src/sim/blade.ts";
+import { solveTable } from "../src/gen/fairness.ts";
 import { inBufferWindow, inCoyoteRange, inLatchRange } from "../src/sim/latch.ts";
-import { LAUNCH_BASE, LAUNCH_K, PRESSURE_BASE_SPEED, PRESSURE_MAX_LEAD, PRESSURE_SPEED_GAIN, STANDOUT, ZONE_METRES } from "../src/sim/constants.ts";
+import { GRAVITY, LAUNCH_BASE, LAUNCH_K, LAUNCH_LIFT, PRESSURE_BASE_SPEED, PRESSURE_MAX_LEAD, PRESSURE_SPEED_GAIN, STANDOUT, ZONE_METRES } from "../src/sim/constants.ts";
 
 const STEP = 1 / 120;
 const out = (tag: string, value: unknown): void => console.log(JSON.stringify({ tag, value }));
@@ -24,6 +25,44 @@ function play(seed: number) {
 }
 
 for (const seed of [1, 7, 42, 512, 2026]) out("replay", play(seed));
+
+// Fairness: every table on five seeds has a clearing hold length.
+{
+  let tables = 0;
+  let unsolvable = 0;
+  let tightest = { margin: Infinity, seed: 0, index: 0, id: "" };
+  for (const seed of [1, 7, 42, 512, 2026]) {
+    const run = new Run(seed);
+    run.level.ensure(80);
+    const platforms = run.level.platforms;
+    for (let i = 0; i + 1 < platforms.length; i++) {
+      if (platforms[i].metres >= ZONE_METRES) break;
+      const solution = solveTable(platforms[i], platforms[i + 1]);
+      tables += 1;
+      if (!solution.ok) unsolvable += 1;
+      if (solution.margin < tightest.margin) {
+        tightest = { margin: solution.margin, seed, index: i, id: platforms[i].templateId };
+      }
+    }
+  }
+  out("fairness", {
+    tables,
+    unsolvable,
+    tightestMargin: +tightest.margin.toFixed(4),
+    tightestSeed: tightest.seed,
+    tightestIndex: tightest.index,
+    tightestId: tightest.id,
+  });
+}
+
+out("flight", {
+  gravity: GRAVITY,
+  lift: LAUNCH_LIFT,
+  airtime: +(2 * LAUNCH_LIFT / GRAVITY).toFixed(4),
+  apex: +(LAUNCH_LIFT * LAUNCH_LIFT / (2 * GRAVITY)).toFixed(4),
+  reachAt045: +((LAUNCH_BASE + LAUNCH_K * 0.45) * (2 * LAUNCH_LIFT / GRAVITY)).toFixed(3),
+  reachAt180: +((LAUNCH_BASE + LAUNCH_K * 1.8) * (2 * LAUNCH_LIFT / GRAVITY)).toFixed(3),
+});
 
 out("pressure", {
   speedAt0: +(PRESSURE_BASE_SPEED).toFixed(4),

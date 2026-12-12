@@ -2,11 +2,29 @@ import * as THREE from "three";
 import { createSoftTexture } from "./rulerTexture";
 import { MOUTH_X, MOUTH_Y, PLAYER_Y } from "../sim/constants.ts";
 import type { AnchorKind, PlatformSpec, PropKind } from "../gen/types.ts";
+import { roomAt, type RoomId } from "../gen/rooms.ts";
 import { ParticleField } from "./particles.ts";
 
 export { MOUTH_X, MOUTH_Y, PLAYER_Y };
 export const COUNTER_TOP = 0;
 export const FLOOR_Y = -0.62;
+
+/** One palette per room. The materials are tinted toward it as the player moves. */
+const ROOM_PALETTES: Record<
+  RoomId,
+  { tile: number; floor: number; wood: number; marble: number; sky: number }
+> = {
+  workbench: { tile: 0xfff4dd, floor: 0x9a6a42, wood: 0xa06a3a, marble: 0xf6efe0, sky: 0xffffff },
+  kitchen: { tile: 0xe4eef3, floor: 0x6b5142, wood: 0x7d5a3c, marble: 0xeef3f5, sky: 0xe9f2fb },
+  beam: { tile: 0xd6d1c8, floor: 0x7a7166, wood: 0x6e6055, marble: 0xdcd8d1, sky: 0xf7ecdc },
+};
+
+/** Window proportion per room: wide sash, tall kitchen, low industrial. */
+const ROOM_WINDOWS: Record<RoomId, readonly [number, number]> = {
+  workbench: [1, 1],
+  kitchen: [0.76, 1.16],
+  beam: [1.34, 0.74],
+};
 
 interface SteamBit {
   x: number;
@@ -334,6 +352,14 @@ export class Kitchen {
   private readonly clutter = new Map<PropKind, THREE.InstancedMesh>();
   private readonly clutterLift = new Map<PropKind, number>();
   private readonly nutInstances: THREE.InstancedMesh;
+  private hazardMesh!: THREE.InstancedMesh;
+  private windowFrames!: THREE.InstancedMesh;
+  private windowSkies!: THREE.InstancedMesh;
+  private skyMaterial!: THREE.MeshBasicMaterial;
+  private roomTarget: RoomId = "workbench";
+  private rangeStartX = 0;
+  private readonly paletteColor = new THREE.Color();
+  private readonly ventTimers = new Map<number, number>();
   private readonly anchorDummy = new THREE.Object3D();
   private readonly puddleMesh: THREE.Mesh;
   private readonly sawGroup: THREE.Group;
@@ -443,6 +469,15 @@ export class Kitchen {
       this.clutterLift.set(kind, lift);
     }
 
+
+    this.hazardMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.28 }),
+      48,
+    );
+    this.hazardMesh.frustumCulled = false;
+    this.hazardMesh.count = 0;
+    scene.add(this.hazardMesh);
 
     this.puddleMaterial = new THREE.MeshStandardMaterial({
       map: coffeeTexture(),
@@ -572,27 +607,21 @@ export class Kitchen {
       new THREE.BoxGeometry(0.12, 1.68, 0.1).translate(1.19, 0, 0),
       new THREE.BoxGeometry(0.08, 1.56, 0.08),
     ]);
-    const frames = new THREE.InstancedMesh(frameGeometry, this.materials.dark as THREE.Material, 12);
+    const skyMaterial = new THREE.MeshBasicMaterial({ map: sky, fog: true });
+    const frames = new THREE.InstancedMesh(frameGeometry, this.materials.dark as THREE.Material, 20);
     const skies = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(2.3, 1.44),
-      new THREE.MeshBasicMaterial({ map: sky, fog: true }),
-      12,
+      skyMaterial,
+      20,
     );
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < 12; i++) {
-      dummy.position.set(-4 + i * 6, 1.45, -1.96);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      frames.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(-4 + i * 6, 1.45, -1.98);
-      dummy.updateMatrix();
-      skies.setMatrixAt(i, dummy.matrix);
-    }
-    frames.instanceMatrix.needsUpdate = true;
-    skies.instanceMatrix.needsUpdate = true;
     frames.frustumCulled = false;
     skies.frustumCulled = false;
+    frames.count = 0;
+    skies.count = 0;
     scene.add(frames, skies);
+    this.windowFrames = frames;
+    this.windowSkies = skies;
+    this.skyMaterial = skyMaterial;
   }
 
   private buildStaticRoom(): void {
@@ -612,6 +641,7 @@ export class Kitchen {
   }
 
   addPlatform(platform: PlatformSpec): BuiltSegment {
+    if (platform.index === 0) this.rangeStartX = platform.standX;
     const group = new THREE.Group();
     const width = platform.endX - platform.startX;
     const mid = (platform.startX + platform.endX) / 2;
@@ -635,6 +665,71 @@ export class Kitchen {
         sz: 0.012,
         material: this.materials.dark,
       });
+    }
+
+    // Room dressing rides the same material buckets, so it adds no draw calls.
+    const room = roomAt(platform.metres).id;
+    if (room === "workbench") {
+      this.recordStatic(staticBoxes, "wood", {
+        x: mid,
+        y: 1.12,
+        z: -1.44,
+        sx: width - 0.1,
+        sy: 1.0,
+        sz: 0.035,
+        material: this.materials.wood,
+      });
+      for (let i = 0; i < 4; i++) {
+        this.recordStatic(staticBoxes, "brass", {
+          x: platform.startX + 0.45 + (width / 4) * i,
+          y: 1.52,
+          z: -1.41,
+          sx: 0.028,
+          sy: 0.1,
+          sz: 0.05,
+          material: this.materials.brass,
+        });
+      }
+      this.recordStatic(staticBoxes, "dark", {
+        x: mid,
+        y: 2.0,
+        z: -1.18,
+        sx: 0.018,
+        sy: 0.62,
+        sz: 0.018,
+        material: this.materials.dark,
+      });
+      this.recordStatic(staticBoxes, "brass", {
+        x: mid,
+        y: 1.66,
+        z: -1.18,
+        sx: 0.13,
+        sy: 0.17,
+        sz: 0.13,
+        material: this.materials.brass,
+      });
+    }
+    if (room === "beam") {
+      this.recordStatic(staticBoxes, "brass", {
+        x: mid,
+        y: 0.4,
+        z: -1.46,
+        sx: width,
+        sy: 0.05,
+        sz: 0.03,
+        material: this.materials.brass,
+      });
+      for (let i = 0; i < 3; i++) {
+        this.recordStatic(staticBoxes, "dark", {
+          x: platform.startX + 0.5 + (width / 3) * i,
+          y: 2.02,
+          z: -1.3,
+          sx: 0.032,
+          sy: 0.52,
+          sz: 0.032,
+          material: this.materials.dark,
+        });
+      }
     }
 
     const built: BuiltSegment = {
@@ -738,6 +833,51 @@ export class Kitchen {
     }
   }
 
+  /** The player entered a room: windows and palette follow. */
+  setRoom(room: RoomId): void {
+    this.roomTarget = room;
+  }
+
+  /** Window proportions by room, rebuilt each frame (20 instances, cheap). */
+  private layoutWindows(): void {
+    const dummy = this.anchorDummy;
+    for (let i = 0; i < 20; i++) {
+      const x = -4 + i * 3;
+      const metres = (x - this.rangeStartX) * 4;
+      const [sx, sy] = ROOM_WINDOWS[roomAt(metres).id];
+      dummy.position.set(x, 1.45 - (1 - sy) * 0.22, -1.96);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sx, sy, 1);
+      dummy.updateMatrix();
+      this.windowFrames.setMatrixAt(i, dummy.matrix);
+      dummy.position.z = -1.98;
+      dummy.updateMatrix();
+      this.windowSkies.setMatrixAt(i, dummy.matrix);
+    }
+    this.windowFrames.count = 20;
+    this.windowSkies.count = 20;
+    this.windowFrames.instanceMatrix.needsUpdate = true;
+    this.windowSkies.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Eases wall, floor, cabinet and sky colour toward the current room palette. */
+  private lerpPalette(dt: number): void {
+    const palette = ROOM_PALETTES[this.roomTarget];
+    const k = 1 - Math.exp(-3.2 * Math.min(dt, 0.1));
+    const tint = (material: THREE.Material | undefined, hex: number): void => {
+      const color = (material as THREE.MeshStandardMaterial | undefined)?.color;
+      if (!color) return;
+      this.paletteColor.setHex(hex);
+      color.lerp(this.paletteColor, k);
+    };
+    tint(this.materials.tile, palette.tile);
+    tint(this.materials.floor, palette.floor);
+    tint(this.materials.wood, palette.wood);
+    tint(this.materials.marble, palette.marble);
+    this.paletteColor.setHex(palette.sky);
+    this.skyMaterial.color.lerp(this.paletteColor, k);
+  }
+
   /** The renderer tells the room where the player is, for pooled hazards. */
   setFocus(x: number): void {
     this.focusX = x;
@@ -766,10 +906,31 @@ export class Kitchen {
     }
   }
 
-  update(dt: number, elapsed: number): void {
+  update(dt: number, elapsed: number, runTime = elapsed): void {
     this.placeHazards();
+    this.placeExtras(elapsed, runTime);
+    this.layoutWindows();
+    this.lerpPalette(dt);
     for (const segment of this.built) {
       if (segment.saw) segment.saw.rotation.z += dt * 7;
+      const vent = segment.platform.vent;
+      if (vent) {
+        const left = (this.ventTimers.get(segment.platform.index) ?? 0) - dt;
+        if (left <= 0) {
+          this.ventTimers.set(segment.platform.index, 0.22);
+          this.particles.spawn(
+            vent.x + (Math.random() - 0.5) * 0.12,
+            0.12,
+            0.05,
+            0.9,
+            1.1,
+            this.steamColor,
+            0.5,
+          );
+        } else {
+          this.ventTimers.set(segment.platform.index, left);
+        }
+      }
       const { ring } = segment;
       if (ring) {
         const pulse = 1 + Math.sin(elapsed * 3.4 + segment.platform.index) * 0.12;
@@ -817,6 +978,78 @@ export class Kitchen {
     this.nutInstances.count = nutSlot;
     this.nutInstances.instanceMatrix.needsUpdate = true;
     this.particles.update(dt);
+  }
+
+  /**
+   * The four room obstacles share one box mesh with a colour per instance, so
+   * they cost one draw call in total.
+   */
+  private placeExtras(elapsed: number, runTime: number): void {
+    let slot = 0;
+    const color = new THREE.Color();
+    const dummy = this.anchorDummy;
+    const put = (
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      hex: number,
+    ): void => {
+      if (slot >= 48) return;
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      this.hazardMesh.setMatrixAt(slot, dummy.matrix);
+      this.hazardMesh.setColorAt(slot, color.setHex(hex));
+      slot += 1;
+    };
+    for (const segment of this.built) {
+      const p = segment.platform;
+      if (p.vent) {
+        put(p.vent.x, PLAYER_Y + 0.08, 0.02, p.vent.radius * 4, 0.16, 0.74, 0x1f2429);
+        put(p.vent.x, PLAYER_Y + 0.165, 0.02, p.vent.radius * 3.6, 0.035, 0.66, 0xc9d2d8);
+        put(p.vent.x, PLAYER_Y + 0.185, 0.02, p.vent.radius * 1.4, 0.03, 0.26, 0x0d1013);
+      }
+      if (p.ladle) {
+        const swing = Math.sin(elapsed * 2.6 + p.index) * 0.09;
+        put(p.ladle.x + swing, p.ladle.y + 0.85, 0.05, 0.055, 1.5, 0.055, 0x6f787e);
+        put(
+          p.ladle.x + swing,
+          p.ladle.y,
+          0.05,
+          p.ladle.radius * 4.6,
+          0.34,
+          p.ladle.radius * 4.6,
+          0xf2f5f7,
+        );
+        put(
+          p.ladle.x + swing,
+          p.ladle.y - 0.2,
+          0.05,
+          p.ladle.radius * 3.4,
+          0.12,
+          p.ladle.radius * 3.4,
+          0x3f474c,
+        );
+      }
+      if (p.can) {
+        const x = Math.max(p.startX, p.can.x - p.can.speed * runTime);
+        put(x, PLAYER_Y + 0.2, 0.05, 0.24, 0.4, 0.24, 0xd64a3a);
+        put(x, PLAYER_Y + 0.2, 0.05, 0.25, 0.06, 0.25, 0xe8e2d6);
+      }
+      if (p.honey) {
+        const honey = p.honey;
+        put(honey.x, PLAYER_Y + 0.04, 0.02, honey.width * 1.2, 0.08, 0.76, 0x8a4a00);
+        put(honey.x, PLAYER_Y + 0.09, 0.02, honey.width * 1.1, 0.025, 0.7, 0xffc21a);
+        put(honey.x, PLAYER_Y + 0.108, 0.02, honey.width * 0.68, 0.014, 0.44, 0xffe9a3);
+      }
+    }
+    this.hazardMesh.count = Math.min(slot, 48);
+    this.hazardMesh.instanceMatrix.needsUpdate = true;
+    if (this.hazardMesh.instanceColor) this.hazardMesh.instanceColor.needsUpdate = true;
   }
 
   removeBefore(x: number): boolean {

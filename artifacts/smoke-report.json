@@ -1,16 +1,16 @@
 {
-  "startedAt": "2026-12-10T16:48:52.752Z",
+  "startedAt": "2026-12-12T03:39:07.352Z",
   "bundle": {
-    "jsGzip": 165956,
-    "totalGzip": 171214,
-    "totalRaw": 659500,
+    "jsGzip": 169414,
+    "totalGzip": 174700,
+    "totalRaw": 672055,
     "maxRaw": 358400,
     "maxFile": "dist/assets/three-render-BvPIbOrn.js",
     "files": [
       {
-        "file": "dist/assets/index-BradXmO5.js",
-        "raw": 77007,
-        "gzip": 23723
+        "file": "dist/assets/index-BrNJJdsB.js",
+        "raw": 89425,
+        "gzip": 27181
       },
       {
         "file": "dist/assets/three-core-DsOuco0H.js",
@@ -29,8 +29,8 @@
       },
       {
         "file": "dist/index.html",
-        "raw": 21602,
-        "gzip": 4716
+        "raw": 21739,
+        "gzip": 4744
       },
       {
         "file": "dist/manifest.webmanifest",
@@ -43,7 +43,7 @@
   "externalRequests": [],
   "requests": [
     "http://127.0.0.1:4173/?test=1",
-    "http://127.0.0.1:4173/assets/index-BradXmO5.js",
+    "http://127.0.0.1:4173/assets/index-BrNJJdsB.js",
     "http://127.0.0.1:4173/assets/three-core-DsOuco0H.js",
     "http://127.0.0.1:4173/assets/three-render-BvPIbOrn.js"
   ],
@@ -75,7 +75,7 @@
     {
       "name": "canvas renders non-blank pixels",
       "ok": true,
-      "detail": "variance 2750.3"
+      "detail": "variance 3890.5"
     },
     {
       "name": "no legacy gauge or ad overlay",
@@ -115,7 +115,7 @@
     {
       "name": "release slingshots and lands",
       "ok": true,
-      "detail": "18 m, 1 hook"
+      "detail": "19 m, 1 hook"
     },
     {
       "name": "results show exact fold diagnostics",
@@ -175,7 +175,7 @@
     {
       "name": "resume advances the simulation",
       "ok": true,
-      "detail": "0.00 → 0.18"
+      "detail": "0.00 → 0.15"
     },
     {
       "name": "audio-enabled callback is safe",
@@ -184,7 +184,7 @@
     {
       "name": "touch hold unspools the blade",
       "ok": true,
-      "detail": "0.28 m"
+      "detail": "0.21 m"
     },
     {
       "name": "touch release is received",
@@ -193,7 +193,7 @@
     {
       "name": "mobile canvas renders non-blank pixels",
       "ok": true,
-      "detail": "variance 2930.2"
+      "detail": "variance 5314.0"
     },
     {
       "name": "mobile viewport has no runtime errors",
@@ -227,7 +227,7 @@
     {
       "name": "total gzip under 400 KB",
       "ok": true,
-      "detail": "167.2 KB gzip (162.1 KB JS)"
+      "detail": "170.6 KB gzip (165.4 KB JS)"
     },
     {
       "name": "every file under 512 KiB",
@@ -264,6 +264,12 @@
       "tipY": 0.26,
       "playerX": 8.92,
       "playerY": 0.18,
+      "vx": 0,
+      "vy": 0,
+      "falling": false,
+      "saved": false,
+      "extra": "none",
+      "nextExtra": "none",
       "pressureX": 6.52,
       "time": 0,
       "bladeMode": "idle",
@@ -275,14 +281,14 @@
       "gameState": "title",
       "resultsShown": false,
       "deathDelay": -1,
-      "seed": 3256958708,
+      "seed": 3223403470,
       "best": 42,
       "bankedNuts": 7,
-      "trail": 10
+      "trail": 9
     },
     "pixels": {
-      "variance": 2750.251327937556,
-      "distinct": 137,
+      "variance": 3890.4707139373677,
+      "distinct": 162,
       "nonBlank": true
     },
     "fold": {
@@ -299,8 +305,14 @@
       "tipY": 0.09537810337172717,
       "playerX": 8.92,
       "playerY": 0.18,
-      "pressureX": 7.072500000000041,
-      "time": 0.8499999999999994,
+      "vx": 0,
+      "vy": 0,
+      "falling": false,
+      "saved": false,
+      "extra": "none",
+      "nextExtra": "none",
+      "pressureX": 7.115833333333377,
+      "time": 0.9166666666666659,
       "bladeMode": "folding",
       "foldT": 0,
       "anchorDistance": 1.0141948125383329,
@@ -310,7 +322,7 @@
       "gameState": "run",
       "resultsShown": false,
       "deathDelay": -1,
-      "seed": 3256990384,
+      "seed": 3223435146,
       "best": 42,
       "bankedNuts": 7,
       "trail": 10
@@ -329,8 +341,14 @@
       "tipY": 0.25975574708805815,
       "playerX": 8.92,
       "playerY": 0.18,
-      "pressureX": 7.6900000000000865,
-      "time": 1.799999999999996,
+      "vx": 0,
+      "vy": 0,
+      "falling": false,
+      "saved": false,
+      "extra": "none",
+      "nextExtra": "none",
+      "pressureX": 7.7604166666667584,
+      "time": 1.908333333333329,
       "bladeMode": "extending",
       "foldT": 0,
       "anchorDistance": 0.3287891790296019,
@@ -340,7 +358,7 @@
       "gameState": "run",
       "resultsShown": false,
       "deathDelay": -1,
-      "seed": 3256990384,
+      "seed": 3223435146,
       "best": 42,
       "bankedNuts": 7,
       "trail": 10
@@ -348,29 +366,35 @@
     "landed": {
       "phase": "idle",
       "started": true,
-      "distance": 17.895249284929946,
+      "distance": 18.58287429226131,
       "nuts": 1,
       "hooks": 1,
       "combo": 1,
-      "score": 23,
+      "score": 24,
       "stability": 0,
       "length": 0,
-      "tipX": 13.563912321232486,
+      "tipX": 13.735818573065327,
       "tipY": 0.26,
-      "playerX": 13.393812321232486,
+      "playerX": 13.565718573065327,
       "playerY": 0.18,
-      "pressureX": 10.795633464635246,
-      "time": 2.61666666666666,
+      "vx": 0,
+      "vy": 0,
+      "falling": false,
+      "saved": false,
+      "extra": "none",
+      "nextExtra": "vent",
+      "pressureX": 10.992846322890882,
+      "time": 3.0166666666666586,
       "bladeMode": "idle",
       "foldT": 0,
-      "anchorDistance": 0.8485770418230332,
+      "anchorDistance": 0.8553033840035416,
       "latchable": false,
       "revivable": false,
       "death": null,
       "gameState": "run",
       "resultsShown": false,
       "deathDelay": -1,
-      "seed": 3256990384,
+      "seed": 3223435146,
       "best": 42,
       "bankedNuts": 7,
       "trail": 11
@@ -378,36 +402,42 @@
     "dead": {
       "phase": "dead",
       "started": true,
-      "distance": 17.895249284929946,
+      "distance": 18.58287429226131,
       "nuts": 1,
       "hooks": 1,
       "combo": 0,
-      "score": 23,
+      "score": 24,
       "stability": 0,
       "length": 0,
-      "tipX": 13.563912321232486,
+      "tipX": 13.735818573065327,
       "tipY": 0.26,
-      "playerX": 13.393812321232486,
+      "playerX": 13.565718573065327,
       "playerY": 0.18,
-      "pressureX": 10.969317995438315,
-      "time": 2.866666666666659,
+      "vx": 0,
+      "vy": 0,
+      "falling": false,
+      "saved": false,
+      "extra": "none",
+      "nextExtra": "vent",
+      "pressureX": 11.137941569918098,
+      "time": 3.224999999999991,
       "bladeMode": "idle",
       "foldT": 0,
-      "anchorDistance": 0.8485770418230332,
+      "anchorDistance": 0.8553033840035416,
       "latchable": false,
       "revivable": true,
       "death": {
         "cause": "coffee",
         "detail": "The blade folded into the coffee spill.",
         "stability": 0,
-        "distance": 17.895249284929946,
+        "distance": 18.58287429226131,
         "anchorKind": "screw",
-        "anchorDistance": 0.8485770418230332
+        "anchorDistance": 0.8553033840035416
       },
       "gameState": "dead",
       "resultsShown": true,
       "deathDelay": 0.62,
-      "seed": 3256990384,
+      "seed": 3223435146,
       "best": 42,
       "bankedNuts": 8,
       "trail": 11
@@ -415,29 +445,35 @@
     "revived": {
       "phase": "idle",
       "started": true,
-      "distance": 17.895249284929946,
+      "distance": 18.58287429226131,
       "nuts": 1,
       "hooks": 1,
       "combo": 0,
-      "score": 23,
+      "score": 24,
       "stability": 0,
       "length": 0,
-      "tipX": 13.563912321232486,
+      "tipX": 13.735818573065327,
       "tipY": 0.26,
-      "playerX": 13.393812321232486,
+      "playerX": 13.565718573065327,
       "playerY": 0.18,
-      "pressureX": 10.969317995438315,
-      "time": 2.866666666666659,
+      "vx": 0,
+      "vy": 0,
+      "falling": false,
+      "saved": false,
+      "extra": "none",
+      "nextExtra": "vent",
+      "pressureX": 11.137941569918098,
+      "time": 3.224999999999991,
       "bladeMode": "idle",
       "foldT": 0,
-      "anchorDistance": 0.8485770418230332,
+      "anchorDistance": 0.8553033840035416,
       "latchable": false,
       "revivable": false,
       "death": null,
       "gameState": "run",
       "resultsShown": false,
       "deathDelay": -1,
-      "seed": 3256990384,
+      "seed": 3223435146,
       "best": 42,
       "bankedNuts": 8,
       "trail": 11
@@ -445,7 +481,7 @@
     "pause": {
       "beforePause": 0,
       "duringPause": 0,
-      "afterResume": 0.18333333333333332
+      "afterResume": 0.15
     },
     "touchHeld": {
       "phase": "extending",
@@ -455,30 +491,36 @@
       "hooks": 0,
       "combo": 0,
       "score": 0,
-      "stability": 0.023767361111111104,
-      "length": 0.27749999999999997,
-      "tipX": 9.367499999353665,
-      "tipY": 0.25998577100084314,
+      "stability": 0.013182441700960217,
+      "length": 0.20666666666666664,
+      "tipX": 9.296666666621112,
+      "tipY": 0.2599967400451072,
       "playerX": 8.92,
       "playerY": 0.18,
-      "pressureX": 6.780000000000019,
-      "time": 0.4000000000000004,
+      "vx": 0,
+      "vy": 0,
+      "falling": false,
+      "saved": false,
+      "extra": "none",
+      "nextExtra": "none",
+      "pressureX": 6.7529166666666836,
+      "time": 0.3583333333333336,
       "bladeMode": "extending",
       "foldT": 0,
-      "anchorDistance": 0.54030054893656,
+      "anchorDistance": 0.6109611656528697,
       "latchable": false,
       "revivable": false,
       "death": null,
       "gameState": "run",
       "resultsShown": false,
       "deathDelay": -1,
-      "seed": 3256990384,
+      "seed": 3223435146,
       "best": 42,
       "bankedNuts": 7,
       "trail": 10
     },
     "mobilePixels": {
-      "variance": 2930.199803438074,
+      "variance": 5314.005358894188,
       "distinct": 171,
       "nonBlank": true
     }

@@ -10,6 +10,7 @@ import { mulberry32, type Rng } from "../core/rng.ts";
 import { HOOK_OFFSET, METRES_PER_UNIT, STAND_BACK } from "../sim/constants.ts";
 import { CHUNK_TEMPLATES, type ChunkTemplate } from "./chunks.ts";
 import { gapSolvable, maxGapAt } from "./budget.ts";
+import { inRestWindow, roomAt } from "./rooms.ts";
 import type { AnchorKind, PlatformSpec, PropKind, PropSpec } from "./types.ts";
 
 const FIRST_LENGTH = 9.2;
@@ -22,6 +23,7 @@ export class LevelGenerator {
   private nextIndex = 0;
   private firstPlayerX = 0;
   private smallestGap = 0;
+  private lastTemplateId = "";
 
   constructor(seed = 20261210) {
     this.seed = seed >>> 0;
@@ -57,9 +59,12 @@ export class LevelGenerator {
 
     const metres = Math.max(0, (endX - this.firstPlayerX) * METRES_PER_UNIT);
     const maxGap = maxGapAt(metres);
-    const template = this.pickTemplate(maxGap, isStart);
+    const rest = !isStart && inRestWindow(metres);
+    const template = this.pickTemplate(maxGap, isStart, metres, rest);
+    this.lastTemplateId = template.id;
     const wanted = template.gapMin + (template.gapMax - template.gapMin) * this.rng();
-    const gap = Math.max(this.smallestGap, Math.min(wanted, maxGap));
+    const restCap = rest ? Math.min(maxGap, 0.95) : maxGap;
+    const gap = Math.max(this.smallestGap, Math.min(wanted, restCap));
 
     const anchorX = endX + gap + HOOK_OFFSET;
     const anchorY = 0.3 - template.drop;
@@ -81,6 +86,19 @@ export class LevelGenerator {
         ? { x: nextStartX + 0.45, y: 0.035, radius: 0.24 }
         : null;
 
+    // One new obstacle per room, sitting before the stop point so a clean
+    // landing never touches it. Only a short landing slides across it.
+    const vent =
+      template.extra === "vent" ? { x: nextStartX + 0.45, radius: 0.26 } : null;
+    const ladle =
+      template.extra === "ladle"
+        ? { x: endX + gap * 0.5, y: 0.66, radius: 0.2 }
+        : null;
+    const can =
+      template.extra === "can" ? { x: nextStartX + 1.35, speed: 0.45, radius: 0.18 } : null;
+    const honey =
+      template.extra === "honey" ? { x: nextStartX + 0.85, width: 0.9 } : null;
+
     const props = this.makeProps(startX, endX, isStart, template);
     const platform: PlatformSpec = {
       index,
@@ -95,6 +113,10 @@ export class LevelGenerator {
       hazard: template.hazard,
       puddle,
       saw,
+      vent,
+      ladle,
+      can,
+      honey,
       nuts,
       props,
     };
@@ -111,11 +133,37 @@ export class LevelGenerator {
     return platform;
   }
 
-  private pickTemplate(maxGap: number, isStart: boolean): ChunkTemplate {
+  private pickTemplate(
+    maxGap: number,
+    isStart: boolean,
+    metres: number,
+    rest: boolean,
+  ): ChunkTemplate {
     if (isStart) return CHUNK_TEMPLATES[0];
-    const viable = CHUNK_TEMPLATES.filter((entry) => entry.gapMin <= maxGap + 0.02);
-    if (viable.length === 0) return CHUNK_TEMPLATES[0];
-    return viable[Math.floor(this.rng() * viable.length)];
+    const room = roomAt(metres).id;
+    let viable = CHUNK_TEMPLATES.filter(
+      (entry) =>
+        entry.gapMin <= maxGap + 0.02 && entry.minMetres <= metres && entry.room === room,
+    );
+    // A rest table is calm: no fresh hazard, no room obstacle.
+    if (rest) {
+      const calm = viable.filter((entry) => entry.hazard === "none" && entry.extra === "none");
+      if (calm.length > 0) viable = calm;
+    }
+    // Never the same template twice in a row.
+    const fresh = viable.filter((entry) => entry.id !== this.lastTemplateId);
+    if (fresh.length > 0) viable = fresh;
+    if (viable.length === 0) {
+      const fallback = CHUNK_TEMPLATES.filter((entry) => entry.room === room);
+      return fallback[0] ?? CHUNK_TEMPLATES[0];
+    }
+    const total = viable.reduce((sum, entry) => sum + entry.weight, 0);
+    let roll = this.rng() * total;
+    for (const entry of viable) {
+      roll -= entry.weight;
+      if (roll <= 0) return entry;
+    }
+    return viable[viable.length - 1];
   }
 
   private makeProps(startX: number, endX: number, isStart: boolean, template: ChunkTemplate): PropSpec[] {

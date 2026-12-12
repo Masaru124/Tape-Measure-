@@ -51,6 +51,24 @@ for (const metres of [0, 50, 120]) {
   rows.push({ metres, ...(await page.evaluate(() => window.__tms.perf())) });
 }
 
+// Restart on a fresh run and play it with the replay policy, so the frame
+// sample comes from live play and not from the results screen.
+await page.evaluate(() => window.__tms.restart());
+await page.waitForTimeout(500);
+await page.evaluate(() => window.__tms.start());
+await page.waitForTimeout(400);
+await page.evaluate(() => {
+  window.__keepAlive = setInterval(() => {
+    const t = window.__tms;
+    if (!t) return;
+    const s = t.snapshot();
+    if (s.gameState !== "run") return;
+    if (s.phase === "idle") t.press();
+    else if (s.latchable) t.release();
+  }, 16);
+});
+await page.waitForTimeout(1500);
+
 // Real frame pacing: count animation frames for 6 s while the run is live.
 const fps = await page.evaluate(
   () =>
@@ -66,6 +84,12 @@ const fps = await page.evaluate(
     }),
 );
 
+const fpsWindow = await page.evaluate(() => {
+  const s = window.__tms.snapshot();
+  return { state: s.gameState, distance: Math.round(s.distance) };
+});
+await page.evaluate(() => clearInterval(window.__keepAlive));
+
 // Resize mid-run through a real viewport change.
 const before = await page.evaluate(() => window.__tms.snapshot());
 await page.setViewportSize({ width: 420, height: 900 });
@@ -79,6 +103,7 @@ console.log(
       view,
       rows,
       fps,
+      fpsWindow,
       snapshot: { state: before.gameState, distance: before.distance, blade: before.blade?.stability },
       resize: { before: before.gameState, after: after.gameState, kept: before.gameState === after.gameState },
       errors,

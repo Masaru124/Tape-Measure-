@@ -3,6 +3,33 @@
 export type AnchorKind = "screw" | "magnet" | "ledge";
 export type PropKind = "mug" | "toaster" | "board" | "jar" | "bowl";
 export type HazardKind = "none" | "coffee" | "saw";
+export type ExtraKind = "none" | "vent" | "ladle" | "can" | "honey";
+
+/** A grate that bursts when the casing stands on it. */
+export interface VentSpec {
+  x: number;
+  radius: number;
+}
+
+/** A ladle bowl hanging over the gap. */
+export interface LadleSpec {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/** A can that rolls along the table toward the player. */
+export interface CanSpec {
+  x: number;
+  speed: number;
+  radius: number;
+}
+
+/** A sticky patch that ruins the landing slide. */
+export interface HoneySpec {
+  x: number;
+  width: number;
+}
 
 export interface AnchorSpec {
   x: number;
@@ -52,6 +79,10 @@ export interface PlatformSpec {
   hazard: HazardKind;
   puddle: PuddleSpec | null;
   saw: SawSpec | null;
+  vent: VentSpec | null;
+  ladle: LadleSpec | null;
+  can: CanSpec | null;
+  honey: HoneySpec | null;
   nuts: NutSpec[];
   props: PropSpec[];
 }

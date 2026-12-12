@@ -153,9 +153,13 @@ export class BladeMesh {
     const depth = CHANNEL_DEPTH * solver.channel;
     const step = solver.length / (ROWS - 1);
 
+    // Tip droop near the fold plus a slight whip while the spring pulls home.
+    const droop = solver.stability * 0.07;
+    const whip = solver.mode === "retracting" ? Math.min(0.04, Math.abs(solver.speed) * 0.02) : 0;
     for (let i = 0; i < ROWS; i++) {
-      const cx = xs[i];
-      const cy = ys[i];
+      const t = i / (ROWS - 1);
+      const cx = xs[i] - whip * t * t;
+      const cy = ys[i] - droop * t * t * t;
       const u = (i * step) / TILE_METRES;
       for (let j = 0; j <= COLS; j++) {
         const v = (j / COLS) * 2 - 1;

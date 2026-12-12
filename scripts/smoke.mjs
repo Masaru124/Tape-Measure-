@@ -288,7 +288,7 @@ try {
   await page.waitForTimeout(180);
   await page.screenshot({ path: path.join(ARTIFACTS, "04-flight.png") });
   result.screenshots.push("artifacts/04-flight.png");
-  await page.waitForFunction(() => window.__tms.snapshot().phase === "idle", undefined, { timeout: 5000 });
+  await page.waitForFunction(() => window.__tms.snapshot().phase === "idle", undefined, { timeout: 8000 });
   const landed = await page.evaluate(() => window.__tms.snapshot());
   result.snapshots.landed = landed;
   check("release slingshots and lands", landed.distance > 10 && landed.hooks === 1, `${landed.distance.toFixed(0)} m, ${landed.hooks} hook`);

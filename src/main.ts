@@ -3,6 +3,7 @@ import { FIXED_STEP, FixedStepLoop } from "./core/loop.ts";
 import { hashSeed } from "./core/rng.ts";
 import { MOUTH_X, MOUTH_Y, PLAYER_Y, ZONE_METRES } from "./sim/constants.ts";
 import { Run, type DeathInfo } from "./sim/run.ts";
+import { roomAt } from "./gen/rooms.ts";
 import { BladeMesh } from "./render/bladeMesh.ts";
 import { createRulerTexture } from "./render/rulerTexture.ts";
 import { Kitchen, createTapeCase, type TapeCase } from "./render/environment.ts";
@@ -59,6 +60,7 @@ class Game {
   private paused = false;
   private adBusy = false;
   private runs = 0;
+  private roomLabel = "";
   private firstFrame = false;
   private deathDelay = -1;
   private resultsShown = false;
@@ -350,7 +352,8 @@ class Game {
 
     this.ensureWorld();
     this.syncVisuals(dt, this.loop.alpha);
-    this.kitchen.update(dt, this.clock);
+    this.updateRoom();
+    this.kitchen.update(dt, this.clock, this.run.time);
     this.backdrop.update(this.run.playerX, CALM, dt);
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
@@ -430,6 +433,12 @@ class Game {
         case "pickup":
           this.audio.pickup();
           break;
+        case "save":
+          this.audio.save();
+          this.trauma = Math.max(this.trauma, 0.7);
+          this.hitStop = Math.max(this.hitStop, 0.04);
+          this.screens.flash("Saved — combo lost", "good");
+          break;
         case "death":
           this.audio.fail();
           break;
@@ -437,6 +446,22 @@ class Game {
           this.audio.clear();
           break;
         case "sponge":
+          break;
+        case "steam":
+          this.audio.steam();
+          this.trauma = Math.max(this.trauma, 0.55);
+          break;
+        case "clang":
+          this.audio.clang();
+          this.trauma = Math.max(this.trauma, 0.6);
+          this.hitStop = Math.max(this.hitStop, 0.03);
+          break;
+        case "rattle":
+          this.audio.rattle();
+          this.trauma = Math.max(this.trauma, 0.5);
+          break;
+        case "squelch":
+          this.audio.squelch();
           break;
       }
     }
@@ -454,6 +479,17 @@ class Game {
   }
 
   // ----------------------------------------------------------------- layout
+
+  /** Names the room the casing is in, so a run shows all three. */
+  private updateRoom(): void {
+    const room = roomAt(this.run.distance);
+    this.kitchen.setRoom(room.id);
+    const label = room.label;
+    if (label === this.roomLabel) return;
+    this.roomLabel = label;
+    const el = document.getElementById("room-name");
+    if (el) el.textContent = label;
+  }
 
   private seedFor(runIndex: number): number {
     return (this.dateSeed + Math.imul(runIndex + 1, 7919)) >>> 0;
@@ -492,11 +528,20 @@ class Game {
     const x = this.state === "run" ? lerp(run.prevPlayerX, run.playerX, alpha) : run.playerX;
     const y = this.state === "run" ? lerp(run.prevPlayerY, run.playerY, alpha) : run.playerY;
     const flying = this.state === "run" && run.phase === "flying";
+    const knocked = this.state === "run" && run.phase === "knocked";
+    const falling = this.state === "run" && run.phase === "falling";
+    const airborne = flying || knocked || falling;
 
     this.player.group.position.set(x, y, 0);
-    this.player.group.rotation.z = flying ? -run.flightProgress * Math.PI * 1.35 : 0;
-    if (flying) {
-      const hop = Math.sin(Math.PI * run.flightProgress);
+    if (falling) {
+      this.player.group.rotation.z = -run.fallProgress * Math.PI * 2.2;
+    } else if (flying || knocked) {
+      this.player.group.rotation.z = Math.atan2(run.speedY, run.speedX) * 0.85;
+    } else {
+      this.player.group.rotation.z = 0;
+    }
+    if (airborne) {
+      const hop = flying ? Math.sin(Math.PI * run.flightProgress) : 0;
       this.player.group.scale.set(1 - 0.1 * hop, 1 + 0.16 * hop, 1);
     } else {
       this.squashVelocity += (-this.squash * 240 - this.squashVelocity * 20) * dt;
@@ -505,7 +550,7 @@ class Game {
       this.player.group.scale.set(1 - this.squash * 0.42, 1 + this.squash * 0.8, 1 - this.squash * 0.25);
     }
 
-    this.shadow.visible = !flying;
+    this.shadow.visible = !airborne;
     this.shadow.position.set(x, 0.012, 0.06);
     const stretch = 0.9 + this.squash * 0.4;
     this.shadow.scale.set(stretch, stretch, 1);
@@ -587,6 +632,7 @@ class Game {
       release: (): void => this.releaseInput(),
       restart: (): void => void this.restartRun(),
       revive: (): void => void this.reviveRun(),
+      miss: (kind: "short" | "long" = "short"): void => this.run.forceMiss(kind),
       forceDeath: (cause: DeathInfo["cause"] = "coffee"): void => {
         this.run.forceDeath(cause);
         if (this.state === "run") this.onDeath();

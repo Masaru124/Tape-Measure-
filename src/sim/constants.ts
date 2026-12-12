@@ -42,8 +42,25 @@ export const COYOTE_TIME = 0.09;
 export const INPUT_BUFFER = 0.1;
 
 /** Slingshot: v_launch = v_base + k_s * L. */
-export const LAUNCH_BASE = 4.0;
-export const LAUNCH_K = 3.0;
+export const LAUNCH_BASE = 4.2;
+export const LAUNCH_K = 1.9;
+
+/**
+ * Real flight. The case leaves the counter with vx = launch speed and
+ * vy = LAUNCH_LIFT, then falls under GRAVITY. Air time is 2 * lift / gravity
+ * (0.78 s), so the reach is vx * air time: 4.2 to 5.7 units over the safe
+ * hold range. Hold time aims the jump.
+ */
+export const GRAVITY = 10.5;
+export const LAUNCH_LIFT = 4.1;
+
+/** A clean landing slides to the stop point, then the case is at rest. */
+/** Units per second a casing creeps forward while it stands in honey. */
+export const HONEY_SLIDE = 0.9;
+
+export const SLIDE_TIME = 0.18;
+/** A missed landing falls for this long before the run ends. */
+export const FALL_TIME = 0.9;
 
 /** Sponge pressure force. */
 export const PRESSURE_BASE_SPEED = 0.65;

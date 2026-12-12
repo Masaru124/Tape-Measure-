@@ -6,13 +6,18 @@
 
 import {
   COYOTE_TIME,
+  FALL_TIME,
+  GRAVITY,
+  HONEY_SLIDE,
   LAUNCH_BASE,
   LAUNCH_K,
+  LAUNCH_LIFT,
   METRES_PER_UNIT,
   MOUTH_X,
   MOUTH_Y,
   PLAYER_Y,
   RECOVER_TIME,
+  SLIDE_TIME,
   ZONE_METRES,
 } from "./constants.ts";
 import { Blade } from "./blade.ts";
@@ -26,8 +31,10 @@ import {
   pointDistance,
   type LatchProbe,
 } from "./latch.ts";
+import { landingAt } from "./landing.ts";
+import { canX, inCan, inHoney, inLadle, inVent, pathHitsHoney } from "./hazards.ts";
 import { LevelGenerator } from "../gen/generator.ts";
-import type { AnchorKind, PlatformSpec } from "../gen/types.ts";
+import type { AnchorKind, ExtraKind, PlatformSpec } from "../gen/types.ts";
 
 export type RunPhase =
   | "idle"
@@ -35,6 +42,9 @@ export type RunPhase =
   | "retracting"
   | "latched"
   | "flying"
+  | "knocked"
+  | "sliding"
+  | "falling"
   | "recovering"
   | "dead"
   | "cleared";
@@ -49,7 +59,12 @@ export type RunEventType =
   | "pickup"
   | "death"
   | "clear"
-  | "sponge";
+  | "save"
+  | "sponge"
+  | "steam"
+  | "clang"
+  | "rattle"
+  | "squelch";
 
 export type HazardHit = "safe" | "gap" | "coffee" | "saw";
 
@@ -88,6 +103,14 @@ export interface RunSnapshot {
   tipY: number;
   playerX: number;
   playerY: number;
+  vx: number;
+  vy: number;
+  falling: boolean;
+  saved: boolean;
+  /** The current platform's room obstacle, if any. */
+  extra: ExtraKind;
+  /** The next platform's room obstacle, if any. */
+  nextExtra: ExtraKind;
   pressureX: number;
   time: number;
   bladeMode: string;
@@ -100,8 +123,6 @@ export interface RunSnapshot {
 
 const clamp = (value: number, min: number, max: number): number =>
   value < min ? min : value > max ? max : value;
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-const smooth = (t: number): number => t * t * (3 - 2 * t);
 
 export class Run {
   readonly seed: number;
@@ -123,11 +144,18 @@ export class Run {
   distance = 0;
   death: DeathInfo | null = null;
 
-  private flightT = 0;
-  private flightDur = 0;
+  private vx = 0;
+  private vy = 0;
+  private slideT = 0;
+  private slideFromX = 0;
+  private fallT = 0;
+  private fallDetail: "short" | "long" = "short";
+  private fallCause: "gap" | "sponge" = "gap";
+  private savedOnce = false;
+  private slideHoney = false;
+  private fallText: string | null = null;
   private flightFromX = 0;
   private flightToX = 0;
-  private flightHop = 0;
   private launchSpeed = 0;
   private recoverT = 0;
   private lastLatchableAt = -10;
@@ -163,9 +191,26 @@ export class Run {
     return this.death !== null && this.distance >= 15;
   }
 
-  /** 0..1 flight interpolation, read by the renderer only. */
+  /** Horizontal and vertical speed, read by the renderer only. */
+  get speedX(): number {
+    return this.vx;
+  }
+
+  get speedY(): number {
+    return this.vy;
+  }
+
+  /** 0..1 fall progress, read by the renderer only. */
+  get fallProgress(): number {
+    return Math.min(1, this.fallT / FALL_TIME);
+  }
+
+  /** 0..1 flight progress, read by the renderer only. */
   get flightProgress(): number {
-    return this.flightDur > 0 ? Math.min(1, this.flightT) : 0;
+    const span = this.flightToX - this.flightFromX;
+    if (Math.abs(span) < 1e-6) return 0;
+    const t = (this.playerX - this.flightFromX) / span;
+    return t < 0 ? 0 : t > 1 ? 1 : t;
   }
 
   start(): void {
@@ -177,7 +222,14 @@ export class Run {
 
   press(): void {
     if (!this.started || this.phase === "dead" || this.phase === "cleared") return;
-    if (this.phase === "flying" || this.phase === "latched" || this.phase === "recovering") return;
+    if (
+      this.phase === "flying" ||
+      this.phase === "sliding" ||
+      this.phase === "falling" ||
+      this.phase === "latched" ||
+      this.phase === "recovering"
+    )
+      return;
     if (this.phase === "idle" || this.phase === "retracting") {
       this.phase = "extending";
       this.blade.press();
@@ -220,11 +272,8 @@ export class Run {
     this.prevPlayerY = this.playerY;
 
     this.pressure.step(dt, this.distance, this.playerX);
-    if (this.pressure.caught(this.playerX)) {
-      this.emit("sponge");
-      this.die("sponge", "The sponge caught the casing.");
-      return;
-    }
+    if (this.pressure.caught(this.playerX) && this.onSpongeCaught()) return;
+    if (this.groundHazard(dt)) return;
 
     switch (this.phase) {
       case "extending": {
@@ -254,9 +303,20 @@ export class Run {
         this.updateDistance();
         break;
       }
-      case "flying": {
+      case "flying":
+      case "knocked": {
         this.blade.step(dt);
         this.updateFlight(dt);
+        break;
+      }
+      case "sliding": {
+        this.blade.step(dt);
+        this.updateSlide(dt);
+        break;
+      }
+      case "falling": {
+        this.blade.step(dt);
+        this.updateFall(dt);
         break;
       }
       case "recovering": {
@@ -282,12 +342,20 @@ export class Run {
     this.blade.reset();
     this.playerX = this.platform.standX;
     this.playerY = PLAYER_Y;
+    this.vx = 0;
+    this.vy = 0;
     this.prevPlayerX = this.playerX;
     this.prevPlayerY = this.playerY;
     this.pressure.pushBack(this.playerX, 1.25);
     this.scoring.resetCombo();
     this.updateDistance();
     return true;
+  }
+
+  /** Test hook: start a fall from the current flight. */
+  forceMiss(kind: "short" | "long" = "short"): void {
+    if (this.phase !== "flying") return;
+    this.beginFall(kind);
   }
 
   /** Test hook: end the run now so the results screen can be smoke-tested. */
@@ -319,6 +387,29 @@ export class Run {
       tipY: this.tipWorldY,
       playerX: this.playerX,
       playerY: this.playerY,
+      vx: this.vx,
+      vy: this.vy,
+      falling: this.phase === "falling",
+      saved: this.savedOnce,
+      extra: this.platform?.vent
+        ? "vent"
+        : this.platform?.ladle
+          ? "ladle"
+          : this.platform?.can
+            ? "can"
+            : this.platform?.honey
+              ? "honey"
+              : "none",
+      nextExtra:
+        this.nextPlatform?.vent
+          ? "vent"
+          : this.nextPlatform?.ladle
+            ? "ladle"
+            : this.nextPlatform?.can
+              ? "can"
+              : this.nextPlatform?.honey
+                ? "honey"
+                : "none",
       pressureX: this.pressure.x,
       time: this.time,
       bladeMode: this.blade.mode,
@@ -365,12 +456,10 @@ export class Run {
     const next = this.nextPlatform;
     if (!next) return;
     this.launchSpeed = LAUNCH_BASE + LAUNCH_K * this.blade.length;
+    this.vx = this.launchSpeed;
+    this.vy = LAUNCH_LIFT;
     this.flightFromX = this.playerX;
     this.flightToX = next.standX;
-    const travel = Math.abs(this.flightToX - this.flightFromX);
-    this.flightDur = clamp(travel / this.launchSpeed, 0.3, 0.9);
-    this.flightHop = 0.55 + 0.3 * Math.min(1, this.launchSpeed / 10);
-    this.flightT = 0;
     this.phase = "flying";
     this.scoring.addHook(this.blade.stability);
     this.updateDistance();
@@ -379,24 +468,206 @@ export class Run {
   }
 
   private updateFlight(dt: number): void {
-    this.flightT += dt / this.flightDur;
-    const t = Math.min(1, this.flightT);
-    const eased = smooth(t);
-    this.playerX = lerp(this.flightFromX, this.flightToX, eased);
-    this.playerY = PLAYER_Y + Math.sin(Math.PI * t) * this.flightHop;
+    this.vy -= GRAVITY * dt;
+    this.playerX += this.vx * dt;
+    this.playerY += this.vy * dt;
     this.collectNuts();
     this.updateDistance();
-    if (t >= 1) this.land();
+    const next = this.nextPlatform;
+    if (next?.ladle && inLadle(next.ladle, this.playerX, this.playerY)) {
+      this.emit("clang");
+      this.beginFall("short", "The ladle knocked the casing out of the air.");
+      return;
+    }
+    if (this.vy < 0 && this.playerY <= PLAYER_Y) this.touchdown();
+  }
+
+  /**
+   * The sponge reached the casing. The first catch of a run knocks the case
+   * forward onto the next table and keeps the run alive. Later catches knock
+   * it off the counter.
+   */
+  private onSpongeCaught(): boolean {
+    if (
+      this.phase === "dead" ||
+      this.phase === "cleared" ||
+      this.phase === "falling" ||
+      this.phase === "knocked"
+    )
+      return false;
+    const next = this.nextPlatform;
+    if (!this.savedOnce && next) {
+      this.savedOnce = true;
+      this.scoring.resetCombo();
+      this.blade.reset();
+      const airTime = (2 * LAUNCH_LIFT) / GRAVITY;
+      this.vx = Math.max(4.6, (next.standX - this.playerX) / airTime);
+      this.vy = LAUNCH_LIFT;
+      this.flightFromX = this.playerX;
+      this.flightToX = next.standX;
+      this.phase = "knocked";
+      // The wipe is spent: shove it back so it cannot catch again at once.
+      this.pressure.pushBack(this.playerX, 2.2);
+      this.emit("save");
+      return true;
+    }
+    this.fallCause = "sponge";
+    this.phase = "falling";
+    this.fallT = 0;
+    this.vx = 1.1;
+    this.vy = 1.5;
+    this.scoring.resetCombo();
+    this.emit("sponge");
+    return true;
+  }
+
+  /**
+   * Obstacles that act on the casing while it is on a counter: the vent grate,
+   * the rolling can and the honey patch. Returns true when the run ended.
+   */
+  private groundHazard(dt: number): boolean {
+    const here = this.platform;
+    const next = this.nextPlatform;
+    const sliding = this.phase === "sliding";
+    const grounded =
+      sliding ||
+      this.phase === "idle" ||
+      this.phase === "extending" ||
+      this.phase === "retracting" ||
+      this.phase === "latched" ||
+      this.phase === "recovering";
+    if (!grounded) return false;
+
+    // A vent on the platform being landed on fires during the slide across it.
+    const seat = sliding ? next : here;
+    if (seat?.vent && inVent(seat.vent, this.playerX)) {
+      this.emit("steam");
+      this.beginFall("long", "The steam vent threw the casing off the counter.");
+      return true;
+    }
+
+    if (here.can && canX(here.can, this.time) >= here.startX && inCan(here.can, this.playerX, this.time)) {
+      this.emit("rattle");
+      this.beginFall("long", "The rolling can knocked the casing off the counter.");
+      return true;
+    }
+
+    if (here.honey && inHoney(here.honey, this.playerX)) {
+      this.playerX += HONEY_SLIDE * dt;
+      this.updateDistance();
+      if (this.playerX > here.endX) {
+        this.beginFall("long", "The casing slid off the honey patch.");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Decide the landing: on the table, short of it, or past it. */
+  private touchdown(): void {
+    // At the finish line the run is won, whatever the landing would have been.
+    if (this.distance >= ZONE_METRES) {
+      this.land();
+      return;
+    }
+    const next = this.nextPlatform;
+    if (!next) {
+      this.land();
+      return;
+    }
+    const kind = landingAt(this.playerX, next);
+    if (kind !== "table") {
+      this.beginFall(kind);
+      return;
+    }
+    this.playerY = PLAYER_Y;
+    if (this.playerX < next.standX) {
+      this.slideFromX = this.playerX;
+      this.slideT = 0;
+      this.slideHoney = next.honey ? pathHitsHoney(next.honey, this.playerX, next.standX) : false;
+      if (this.slideHoney) this.emit("squelch");
+      this.phase = "sliding";
+      return;
+    }
+    this.playerX = next.standX;
+    this.settle();
+  }
+
+  private updateSlide(dt: number): void {
+    const next = this.nextPlatform;
+    if (!next) {
+      this.settle();
+      return;
+    }
+    this.slideT += dt / SLIDE_TIME;
+    const t = this.slideT < 1 ? this.slideT : 1;
+    const eased = t * t * (3 - 2 * t);
+    const target = this.slideHoney ? next.endX + 0.55 : next.standX;
+    this.playerX = this.slideFromX + (target - this.slideFromX) * eased;
+    this.playerY = PLAYER_Y;
+    this.collectNuts();
+    this.updateDistance();
+    if (t >= 1) {
+      if (this.slideHoney) {
+        this.beginFall("long", "The casing slid through the honey and off the counter.");
+        return;
+      }
+      this.settle();
+    }
+  }
+
+  private beginFall(kind: "short" | "long", text: string | null = null): void {
+    this.phase = "falling";
+    this.fallT = 0;
+    this.fallCause = "gap";
+    this.fallText = text;
+    this.emit("fold");
+    this.fallDetail = kind;
+  }
+
+  private updateFall(dt: number): void {
+    this.fallT += dt;
+    this.vy -= GRAVITY * dt;
+    this.playerX += this.vx * dt;
+    this.playerY += this.vy * dt;
+    this.updateDistance();
+    if (this.fallT >= FALL_TIME) {
+      if (this.fallCause === "sponge") {
+        this.die("sponge", "The sponge knocked the casing off the counter.");
+        return;
+      }
+      const detail =
+        this.fallText ??
+        (this.fallDetail === "long"
+          ? "The casing sailed past the counter and fell."
+          : "The casing fell short of the counter.");
+      this.die("gap", detail);
+    }
   }
 
   private land(): void {
     this.playerX = this.flightToX;
     this.playerY = PLAYER_Y;
+    this.vx = 0;
+    this.vy = 0;
+    this.settle();
+  }
+
+  private settle(): void {
+    const next = this.nextPlatform;
+    if (next) this.playerX = next.standX;
+    this.playerY = PLAYER_Y;
+    this.vx = 0;
+    this.vy = 0;
+    // Re-apply the wipe cap at the new position, so it never trails too far.
+    this.pressure.step(0, this.distance, this.playerX);
     this.prevPlayerX = this.playerX;
     this.prevPlayerY = this.playerY;
     this.currentIndex = Math.min(this.currentIndex + 1, this.level.platforms.length - 1);
     this.level.ensure(this.playerX + 40);
     this.blade.reset();
+    this.slideHoney = false;
+    this.fallText = null;
     this.phase = "idle";
     this.updateDistance();
     this.emit("land");
