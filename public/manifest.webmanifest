@@ -1,0 +1,19 @@
+{
+  "name": "Tape Measure Snap",
+  "short_name": "Tape Snap",
+  "description": "Hold to unspool the steel blade, release to hook a screw and sling across the counter.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#1d150f",
+  "theme_color": "#1d150f",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

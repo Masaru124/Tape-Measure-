@@ -7,6 +7,12 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#1d150f" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Tape Snap" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f5c518'/%3E%3Crect x='6' y='11' width='20' height='10' fill='%2322180f'/%3E%3Crect x='22' y='11' width='4' height='10' fill='%23e04a2b'/%3E%3C/svg%3E"
@@ -280,7 +286,7 @@
       #toast {
         position: absolute;
         left: 50%;
-        bottom: 19vh;
+        bottom: max(19vh, calc(env(safe-area-inset-bottom) + 92px));
         transform: translate(-50%, 10px);
         padding: 9px 16px;
         border-radius: 8px;
@@ -317,8 +323,11 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
+        justify-content: safe center;
         gap: 18px;
-        padding: 24px;
+        padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+        overflow-y: auto;
+        overscroll-behavior: contain;
         background: radial-gradient(
           ellipse at 50% 42%,
           rgba(29, 21, 15, 0.38) 0%,
@@ -588,20 +597,68 @@
         }
         .overlay {
           gap: 14px;
+          padding-left: max(18px, env(safe-area-inset-left));
+          padding-right: max(18px, env(safe-area-inset-right));
+        }
+        .tag {
+          height: 28px;
+          padding: 0 10px;
+          font-size: 10px;
+          letter-spacing: 0.12em;
+        }
+        .stat b {
+          font-size: 22px;
+        }
+      }
+      @media (max-width: 360px) {
+        .tag {
+          letter-spacing: 0.06em;
+        }
+        .combo,
+        .nuts {
+          padding: 0 9px;
+        }
+        .readout b {
+          font-size: 30px;
         }
       }
       @media (max-height: 480px) and (orientation: landscape) {
         .overlay {
-          gap: 8px;
+          gap: 6px;
+          padding-top: max(10px, env(safe-area-inset-top));
+          padding-bottom: max(10px, env(safe-area-inset-bottom));
+        }
+        .zone-label {
+          font-size: 9px;
+          padding: 5px 9px;
         }
         h1.title {
-          font-size: 42px;
+          font-size: 34px;
+          line-height: 1.02;
         }
         .sub {
-          font-size: 12px;
+          font-size: 11px;
+          line-height: 1.35;
+          max-width: 520px;
+          margin-top: 2px;
+        }
+        .tiny {
+          font-size: 9px;
+          margin-top: 2px;
         }
         .btn {
-          min-height: 46px;
+          min-height: 42px;
+          font-size: 13px;
+        }
+        .stat-row {
+          gap: 8px 20px;
+          margin-bottom: 6px;
+        }
+        .stamp {
+          font-size: 34px;
+        }
+        .death-line {
+          font-size: 12px;
         }
         .footer-note {
           display: none;

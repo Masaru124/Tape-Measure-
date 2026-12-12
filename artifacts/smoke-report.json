@@ -1,31 +1,41 @@
 {
-  "startedAt": "2026-12-10T06:19:00.265Z",
+  "startedAt": "2026-12-10T16:48:52.752Z",
   "bundle": {
-    "jsGzip": 165509,
-    "totalGzip": 169915,
-    "totalRaw": 655203,
+    "jsGzip": 165956,
+    "totalGzip": 171214,
+    "totalRaw": 659500,
     "maxRaw": 358400,
-    "maxFile": "dist/assets/three-render-CjCrRycP.js",
+    "maxFile": "dist/assets/three-render-BvPIbOrn.js",
     "files": [
       {
-        "file": "dist/assets/index-CofW87Hb.js",
-        "raw": 75789,
-        "gzip": 23280
+        "file": "dist/assets/index-BradXmO5.js",
+        "raw": 77007,
+        "gzip": 23723
       },
       {
-        "file": "dist/assets/three-core-Z9T1mxmN.js",
-        "raw": 201195,
-        "gzip": 54784
+        "file": "dist/assets/three-core-DsOuco0H.js",
+        "raw": 201204,
+        "gzip": 54789
       },
       {
-        "file": "dist/assets/three-render-CjCrRycP.js",
+        "file": "dist/assets/three-render-BvPIbOrn.js",
         "raw": 358400,
-        "gzip": 87445
+        "gzip": 87444
+      },
+      {
+        "file": "dist/icon.svg",
+        "raw": 837,
+        "gzip": 272
       },
       {
         "file": "dist/index.html",
-        "raw": 19819,
-        "gzip": 4406
+        "raw": 21602,
+        "gzip": 4716
+      },
+      {
+        "file": "dist/manifest.webmanifest",
+        "raw": 450,
+        "gzip": 270
       }
     ]
   },
@@ -33,9 +43,9 @@
   "externalRequests": [],
   "requests": [
     "http://127.0.0.1:4173/?test=1",
-    "http://127.0.0.1:4173/assets/index-CofW87Hb.js",
-    "http://127.0.0.1:4173/assets/three-core-Z9T1mxmN.js",
-    "http://127.0.0.1:4173/assets/three-render-CjCrRycP.js"
+    "http://127.0.0.1:4173/assets/index-BradXmO5.js",
+    "http://127.0.0.1:4173/assets/three-core-DsOuco0H.js",
+    "http://127.0.0.1:4173/assets/three-render-BvPIbOrn.js"
   ],
   "checks": [
     {
@@ -65,7 +75,7 @@
     {
       "name": "canvas renders non-blank pixels",
       "ok": true,
-      "detail": "variance 2755.3"
+      "detail": "variance 2750.3"
     },
     {
       "name": "no legacy gauge or ad overlay",
@@ -165,7 +175,7 @@
     {
       "name": "resume advances the simulation",
       "ok": true,
-      "detail": "0.00 → 0.16"
+      "detail": "0.00 → 0.18"
     },
     {
       "name": "audio-enabled callback is safe",
@@ -183,7 +193,7 @@
     {
       "name": "mobile canvas renders non-blank pixels",
       "ok": true,
-      "detail": "variance 2636.9"
+      "detail": "variance 2930.2"
     },
     {
       "name": "mobile viewport has no runtime errors",
@@ -217,12 +227,12 @@
     {
       "name": "total gzip under 400 KB",
       "ok": true,
-      "detail": "165.9 KB gzip (161.6 KB JS)"
+      "detail": "167.2 KB gzip (162.1 KB JS)"
     },
     {
       "name": "every file under 512 KiB",
       "ok": true,
-      "detail": "largest dist/assets/three-render-CjCrRycP.js 350.0 KiB"
+      "detail": "largest dist/assets/three-render-BvPIbOrn.js 350.0 KiB"
     },
     {
       "name": "no external script or font tags",
@@ -271,8 +281,8 @@
       "trail": 10
     },
     "pixels": {
-      "variance": 2755.339251424819,
-      "distinct": 141,
+      "variance": 2750.251327937556,
+      "distinct": 137,
       "nonBlank": true
     },
     "fold": {
@@ -289,8 +299,8 @@
       "tipY": 0.09537810337172717,
       "playerX": 8.92,
       "playerY": 0.18,
-      "pressureX": 7.099583333333376,
-      "time": 0.8916666666666659,
+      "pressureX": 7.072500000000041,
+      "time": 0.8499999999999994,
       "bladeMode": "folding",
       "foldT": 0,
       "anchorDistance": 1.0141948125383329,
@@ -319,8 +329,8 @@
       "tipY": 0.25975574708805815,
       "playerX": 8.92,
       "playerY": 0.18,
-      "pressureX": 7.733333333333423,
-      "time": 1.8666666666666625,
+      "pressureX": 7.6900000000000865,
+      "time": 1.799999999999996,
       "bladeMode": "extending",
       "foldT": 0,
       "anchorDistance": 0.3287891790296019,
@@ -349,8 +359,8 @@
       "tipY": 0.26,
       "playerX": 13.393812321232486,
       "playerY": 0.18,
-      "pressureX": 8.2956001834399,
-      "time": 2.7083333333333264,
+      "pressureX": 10.795633464635246,
+      "time": 2.61666666666666,
       "bladeMode": "idle",
       "foldT": 0,
       "anchorDistance": 0.8485770418230332,
@@ -379,8 +389,8 @@
       "tipY": 0.26,
       "playerX": 13.393812321232486,
       "playerY": 0.18,
-      "pressureX": 8.399810901921741,
-      "time": 2.858333333333326,
+      "pressureX": 10.969317995438315,
+      "time": 2.866666666666659,
       "bladeMode": "idle",
       "foldT": 0,
       "anchorDistance": 0.8485770418230332,
@@ -396,7 +406,7 @@
       },
       "gameState": "dead",
       "resultsShown": true,
-      "deathDelay": 0.57,
+      "deathDelay": 0.62,
       "seed": 3256990384,
       "best": 42,
       "bankedNuts": 8,
@@ -416,8 +426,8 @@
       "tipY": 0.26,
       "playerX": 13.393812321232486,
       "playerY": 0.18,
-      "pressureX": 8.399810901921741,
-      "time": 2.858333333333326,
+      "pressureX": 10.969317995438315,
+      "time": 2.866666666666659,
       "bladeMode": "idle",
       "foldT": 0,
       "anchorDistance": 0.8485770418230332,
@@ -435,7 +445,7 @@
     "pause": {
       "beforePause": 0,
       "duringPause": 0,
-      "afterResume": 0.15833333333333333
+      "afterResume": 0.18333333333333332
     },
     "touchHeld": {
       "phase": "extending",
@@ -468,8 +478,8 @@
       "trail": 10
     },
     "mobilePixels": {
-      "variance": 2636.875670678939,
-      "distinct": 142,
+      "variance": 2930.199803438074,
+      "distinct": 171,
       "nonBlank": true
     }
   },

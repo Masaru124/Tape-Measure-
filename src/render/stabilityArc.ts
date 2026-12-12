@@ -1,12 +1,14 @@
 /**
- * Diegetic stability arc next to the casing. The visible arc length AND the
- * colour change with S, so it reads without colour and while muted.
- * Geometry is created once; update() writes no arrays and allocates nothing.
+ * Diegetic stability dial next to the casing. A dark face, a rim arc that grows
+ * with S, a hub and a radial needle, so it reads as an instrument and not as an
+ * empty floating ring. Geometry is created once; update() allocates nothing.
  */
 
 import * as THREE from "three";
 
 const ARC = Math.PI * 1.45;
+const FACE_RADIUS = 0.205;
+const NEEDLE_LENGTH = 0.145;
 
 export class StabilityArc {
   readonly group = new THREE.Group();
@@ -17,10 +19,18 @@ export class StabilityArc {
   private lastFolding = false;
 
   constructor() {
+    // Opaque-ish face: gives the dial a body, so it is never an empty ring.
+    const face = new THREE.Mesh(
+      new THREE.CircleGeometry(FACE_RADIUS + 0.012, 40),
+      new THREE.MeshBasicMaterial({ color: 0x1a120a, transparent: true, opacity: 0.72, depthWrite: false }),
+    );
+    face.position.z = -0.016;
+    this.group.add(face);
+
     const backingGeo = new THREE.TorusGeometry(0.19, 0.026, 5, 36, ARC);
     const backing = new THREE.Mesh(
       backingGeo,
-      new THREE.MeshBasicMaterial({ color: 0x241a10, transparent: true, opacity: 0.9, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0x2c2015, transparent: true, opacity: 0.95, depthWrite: false }),
     );
     this.group.add(backing);
 
@@ -33,23 +43,31 @@ export class StabilityArc {
     this.fill.geometry.setDrawRange(0, 0);
     this.group.add(this.fill);
 
-    // Three notches mark the 70/85/95% warning bands.
+    // Three notches mark the 70/85/95% warning bands on the rim.
     for (const fraction of [0.7, 0.85, 0.95]) {
       const notch = new THREE.Mesh(
-        new THREE.BoxGeometry(0.018, 0.03, 0.012),
+        new THREE.BoxGeometry(0.02, 0.05, 0.012),
         new THREE.MeshBasicMaterial({ color: fraction > 0.9 ? 0xff6b4a : 0xf5c518 }),
       );
       const angle = fraction * ARC;
-      notch.position.set(Math.cos(angle) * 0.19, Math.sin(angle) * 0.19, -0.006);
-      notch.rotation.z = angle + Math.PI / 2;
+      notch.position.set(Math.cos(angle) * 0.235, Math.sin(angle) * 0.235, -0.006);
+      notch.rotation.z = angle - Math.PI / 2;
       this.group.add(notch);
     }
 
-    this.needle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.012, 0.065, 0.014),
+    // Hub: the needle pivots from the centre, like a gauge.
+    const hub = new THREE.Mesh(
+      new THREE.CircleGeometry(0.03, 20),
       new THREE.MeshBasicMaterial({ color: 0xfdf4e3 }),
     );
-    this.needle.position.set(0.19, 0, 0.008);
+    hub.position.z = 0.014;
+    this.group.add(hub);
+
+    this.needle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.014, NEEDLE_LENGTH, 0.014),
+      new THREE.MeshBasicMaterial({ color: 0xfdf4e3 }),
+    );
+    this.needle.position.set(0.112, 0, 0.016);
     this.group.add(this.needle);
     this.group.visible = false;
     this.group.rotation.z = -Math.PI * 0.22;
@@ -73,7 +91,8 @@ export class StabilityArc {
       this.fill.material.color.setRGB(1, 0.3, 0.2);
     }
 
-    this.needle.position.set(Math.cos(s * ARC) * 0.19, Math.sin(s * ARC) * 0.19, 0.008);
-    this.needle.rotation.z = s * ARC;
+    const angle = s * ARC;
+    this.needle.position.set(Math.cos(angle) * 0.112, Math.sin(angle) * 0.112, 0.016);
+    this.needle.rotation.z = angle - Math.PI / 2;
   }
 }

@@ -480,11 +480,11 @@ class Game {
     const portrait = this.camera.aspect < 1.05;
     const x = this.run.playerX;
     this.camera.position.set(
-      x - (portrait ? 1.25 : 0.95),
+      x - (portrait ? 1.75 : 0.95),
       portrait ? 2.05 : 1.78,
-      portrait ? 6.4 : 5.0,
+      portrait ? 6.8 : 5.0,
     );
-    this.camera.lookAt(x + (portrait ? 0.75 : 0.95), portrait ? 0.34 : 0.3, 0);
+    this.camera.lookAt(x - (portrait ? 0.9 : -0.95), portrait ? 0.34 : 0.3, 0);
   }
 
   private syncVisuals(dt: number, alpha: number): void {
@@ -515,7 +515,7 @@ class Game {
 
     const arcVisible = this.state === "run" || this.state === "dead";
     this.arc.group.visible = arcVisible;
-    this.arc.group.position.set(x + 0.34, y + 0.4, 0.12);
+    this.arc.group.position.set(x + 0.3, y + 0.33, 0.12);
     this.arc.update(run.blade.stability, run.blade.foldT > 0 && run.blade.foldT < 1);
 
     this.sponge.update(run.pressure.x, this.state === "run", dt, run.distance);
@@ -539,10 +539,10 @@ class Game {
       lx = run.playerX + 1.15;
       ly = 0.34;
     } else {
-      cx = run.playerX - (portrait ? 1.25 : 0.95);
+      cx = run.playerX - (portrait ? 1.75 : 0.95);
       cy = portrait ? 2.05 : 1.78;
-      cz = portrait ? 6.4 : 5.0;
-      lx = run.playerX + (portrait ? 0.75 : 0.95);
+      cz = portrait ? 6.8 : 5.0;
+      lx = run.playerX - (portrait ? 0.9 : -0.95);
       ly = portrait ? 0.34 : 0.3;
     }
 
@@ -551,7 +551,7 @@ class Game {
     this.camera.position.y += (cy - this.camera.position.y) * k;
     this.camera.position.z += (cz - this.camera.position.z) * k;
 
-    const targetFov = (portrait ? 50 : 43) + (inFlight ? 2.4 : 0);
+    const targetFov = (portrait ? 66 : 43) + (inFlight ? 2.4 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-4 * dt));
       this.camera.updateProjectionMatrix();
@@ -596,8 +596,57 @@ class Game {
       perf: (): { calls: number; triangles: number; p95Ms: number } => this.readPerf(),
       perfAt: (metres: number): { calls: number; triangles: number; p95Ms: number } => this.perfAt(metres),
       pixelRatio: (): number => this.renderer.getPixelRatio(),
+      bounds: (): Record<string, { left: number; right: number; top: number; bottom: number }> => ({
+        player: this.screenBounds(this.player.group),
+        gauge: this.screenBounds(this.arc.group),
+        sponge: this.screenBounds(this.sponge.group),
+        anchor: this.pointBounds(this.run.platform.anchor.x, this.run.platform.anchor.y),
+      }),
     };
     (window as unknown as { __tms?: typeof api }).__tms = api;
+  }
+
+  /** Screen bounds in NDC (-1..1) for the frame check. Test hook only. */
+  private screenBounds(object: THREE.Object3D): { left: number; right: number; top: number; bottom: number } {
+    const box = new THREE.Box3().setFromObject(object);
+    const point = new THREE.Vector3();
+    let left = Infinity;
+    let right = -Infinity;
+    let top = -Infinity;
+    let bottom = Infinity;
+    for (let i = 0; i < 8; i++) {
+      point.set(
+        i & 1 ? box.max.x : box.min.x,
+        i & 2 ? box.max.y : box.min.y,
+        i & 4 ? box.max.z : box.min.z,
+      );
+      point.project(this.camera);
+      left = Math.min(left, point.x);
+      right = Math.max(right, point.x);
+      bottom = Math.min(bottom, point.y);
+      top = Math.max(top, point.y);
+    }
+    const round = (value: number): number => Math.round(value * 1000) / 1000;
+    return { left: round(left), right: round(right), top: round(top), bottom: round(bottom) };
+  }
+
+  /** Screen bounds of a small box at a world point. Test hook only. */
+  private pointBounds(x: number, y: number, half = 0.11): { left: number; right: number; top: number; bottom: number } {
+    const point = new THREE.Vector3();
+    let left = Infinity;
+    let right = -Infinity;
+    let top = -Infinity;
+    let bottom = Infinity;
+    for (let i = 0; i < 4; i++) {
+      point.set(x + (i & 1 ? half : -half), y + (i & 2 ? half : -half), 0);
+      point.project(this.camera);
+      left = Math.min(left, point.x);
+      right = Math.max(right, point.x);
+      bottom = Math.min(bottom, point.y);
+      top = Math.max(top, point.y);
+    }
+    const round = (value: number): number => Math.round(value * 1000) / 1000;
+    return { left: round(left), right: round(right), top: round(top), bottom: round(bottom) };
   }
 
   private sampleFrame(ms: number): void {
@@ -632,11 +681,11 @@ class Game {
     this.addLevelPlatforms();
     const portrait = this.camera.aspect < 1.05;
     this.camera.position.set(
-      best.standX - (portrait ? 1.25 : 0.95),
+      best.standX - (portrait ? 1.75 : 0.95),
       portrait ? 2.05 : 1.78,
-      portrait ? 6.4 : 5.0,
+      portrait ? 6.8 : 5.0,
     );
-    this.camera.lookAt(best.standX + (portrait ? 0.75 : 0.95), portrait ? 0.34 : 0.3, 0);
+    this.camera.lookAt(best.standX - (portrait ? 0.9 : -0.95), portrait ? 0.34 : 0.3, 0);
 
     // Keep the hero meshes in frame: a real run always pays for them.
     const savedX = this.player.group.position.x;
@@ -647,7 +696,7 @@ class Game {
     const savedSpongeVisible = this.sponge.group.visible;
     this.player.group.position.x = best.standX;
     this.blade.group.position.set(best.standX + MOUTH_X, PLAYER_Y + MOUTH_Y, 0.03);
-    this.arc.group.position.set(best.standX + 0.34, PLAYER_Y + 0.4, 0.12);
+    this.arc.group.position.set(best.standX + 0.3, PLAYER_Y + 0.33, 0.12);
     this.shadow.position.set(best.standX, 0.012, 0.06);
     this.sponge.group.visible = true;
     this.sponge.group.position.x = best.standX - 2.2;
