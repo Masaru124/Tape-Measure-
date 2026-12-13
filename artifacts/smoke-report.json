@@ -1,23 +1,13 @@
 {
-  "startedAt": "2026-12-13T07:23:28.960Z",
+  "startedAt": "2026-12-13T07:46:32.428Z",
   "bundle": null,
   "errors": [],
   "externalRequests": [],
   "requests": [
     "http://127.0.0.1:4173/?test=1",
-    "http://127.0.0.1:4173/assets/index-_ro4dzCS.js",
+    "http://127.0.0.1:4173/assets/index-ackzFx-u.js",
     "http://127.0.0.1:4173/assets/three-core-DwWRZXDC.js",
-    "http://127.0.0.1:4173/assets/three-render-C3oH3JRq.js",
-    "http://127.0.0.1:4173/assets/manifest.json",
-    "http://127.0.0.1:4173/assets/models/counter.glb",
-    "http://127.0.0.1:4173/assets/models/splashback.glb",
-    "http://127.0.0.1:4173/assets/models/window.glb",
-    "http://127.0.0.1:4173/assets/models/shelf.glb",
-    "http://127.0.0.1:4173/assets/models/foreground.glb",
-    "http://127.0.0.1:4173/assets/tex/wood_1k.jpg",
-    "http://127.0.0.1:4173/assets/tex/tile_1k.jpg",
-    "http://127.0.0.1:4173/assets/tex/wall_1k.jpg",
-    "http://127.0.0.1:4173/assets/hdr/studio_small_03_1k.hdr"
+    "http://127.0.0.1:4173/assets/three-render-C3oH3JRq.js"
   ],
   "checks": [
     {
@@ -47,7 +37,7 @@
     {
       "name": "canvas renders non-blank pixels",
       "ok": true,
-      "detail": "variance 1928.8"
+      "detail": "variance 2953.2"
     },
     {
       "name": "no legacy gauge or ad overlay",
@@ -68,7 +58,7 @@
     {
       "name": "moment fold starts at stability 1",
       "ok": true,
-      "detail": "foldT 0.21"
+      "detail": "foldT 0.00"
     },
     {
       "name": "safe fold recovers instead of dying",
@@ -77,12 +67,12 @@
     {
       "name": "hold unspools the blade",
       "ok": true,
-      "detail": "0.49 m"
+      "detail": "0.60 m"
     },
     {
       "name": "blade is inside the latch radius",
       "ok": true,
-      "detail": "0.329 m"
+      "detail": "0.224 m"
     }
   ],
   "snapshots": {
@@ -125,8 +115,8 @@
       "trail": 9
     },
     "pixels": {
-      "variance": 1928.7843301746834,
-      "distinct": 150,
+      "variance": 2953.2234551533347,
+      "distinct": 128,
       "nonBlank": true
     },
     "fold": {
@@ -139,8 +129,8 @@
       "score": 0,
       "stability": 1,
       "length": 1.8229166666666643,
-      "tipX": 10.875281141396329,
-      "tipY": 0.0006844432422189461,
+      "tipX": 10.899655109540063,
+      "tipY": 0.09537810337172717,
       "playerX": 8.92,
       "playerY": 0.18,
       "vx": 0,
@@ -149,11 +139,11 @@
       "saved": false,
       "extra": "none",
       "nextExtra": "none",
-      "pressureX": 7.132083333333378,
-      "time": 0.9416666666666658,
+      "pressureX": 7.094166666666709,
+      "time": 0.8833333333333326,
       "bladeMode": "folding",
-      "foldT": 0.20833333333333331,
-      "anchorDistance": 1.0141408666525786,
+      "foldT": 0,
+      "anchorDistance": 1.0141948125383329,
       "latchable": false,
       "revivable": false,
       "power": "none",
@@ -175,10 +165,10 @@
       "hooks": 0,
       "combo": 0,
       "score": 0,
-      "stability": 0.07410493827160496,
-      "length": 0.49000000000000005,
-      "tipX": 9.579999892141213,
-      "tipY": 0.25975574708805815,
+      "stability": 0.10972656250000007,
+      "length": 0.5962500000000002,
+      "tipX": 9.686249369120855,
+      "tipY": 0.25934837002400046,
       "playerX": 8.92,
       "playerY": 0.18,
       "vx": 0,
@@ -187,11 +177,11 @@
       "saved": false,
       "extra": "none",
       "nextExtra": "none",
-      "pressureX": 7.755000000000091,
-      "time": 1.8999999999999957,
+      "pressureX": 7.744166666666757,
+      "time": 1.883333333333329,
       "bladeMode": "extending",
       "foldT": 0,
-      "anchorDistance": 0.3287891790296019,
+      "anchorDistance": 0.2237905921915675,
       "latchable": true,
       "revivable": false,
       "power": "none",
@@ -219,9 +209,8 @@
   "screenshots": [
     "artifacts/01-title.png",
     "artifacts/02-fold.png",
-    "artifacts/03-extended.png",
-    "artifacts/04-flight.png"
+    "artifacts/03-extended.png"
   ],
   "ok": false,
-  "fatal": "TimeoutError: page.waitForFunction: Timeout 8000ms exceeded."
+  "fatal": "TimeoutError: page.waitForFunction: Timeout 3000ms exceeded."
 }

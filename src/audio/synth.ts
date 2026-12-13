@@ -14,6 +14,7 @@ export class AudioSynth {
   private muted = false;
   private tickAccum = 0;
   private lastTickAt = 0;
+  private lastTensionAt = 0;
   private readonly masterLevel = 0.52;
 
   get ready(): boolean {
@@ -116,17 +117,35 @@ export class AudioSynth {
     blip.stop(now + 0.025);
   }
 
+  /** Crisp tactile button click on UI start/restart. */
+  uiClick(): void {
+    this.ping(980 + Math.random() * 80, 0.09, 0.055);
+    this.burst(0.05, 2200, 0.03, 0.1);
+  }
+
+  /** Rising steel stress ping when blade approaches moment fold (>= 80%). */
+  tension(stability: number): void {
+    if (!this.ctx || this.muted || stability < 0.8) return;
+    const now = this.ctx.currentTime;
+    const interval = Math.max(0.08, 0.22 - (stability - 0.8) * 0.65);
+    if (now - this.lastTensionAt < interval) return;
+    this.lastTensionAt = now;
+    const freq = 660 + (stability - 0.8) * 2400;
+    this.ping(freq, 0.045, 0.045);
+  }
+
   /** Release in mid-air: high-tension whip back into the case. */
   snap(): void {
     const ctx = this.ctx;
     const master = this.master;
     if (!ctx || !master || this.muted) return;
     const now = ctx.currentTime;
+    const pitch = 0.94 + Math.random() * 0.12;
 
     const osc = ctx.createOscillator();
     osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(1150, now);
-    osc.frequency.exponentialRampToValueAtTime(190, now + 0.26);
+    osc.frequency.setValueAtTime(1150 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(190 * pitch, now + 0.26);
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(5200, now);
@@ -138,13 +157,14 @@ export class AudioSynth {
     osc.start(now);
     osc.stop(now + 0.32);
 
-    this.burst(0.09, 1800, 0.09, 0.12);
+    this.burst(0.09, 1800 * pitch, 0.09, 0.12);
   }
 
   /** Blade seated back in the housing. */
   clack(): void {
-    this.burst(0.1, 900, 0.055, 0.08);
-    this.ping(720, 0.05, 0.09);
+    const pitch = 0.95 + Math.random() * 0.1;
+    this.burst(0.1, 900 * pitch, 0.055, 0.08);
+    this.ping(720 * pitch, 0.05, 0.09);
   }
 
   /** The tip found a hook: brass clack plus a rising zip. */
@@ -153,14 +173,15 @@ export class AudioSynth {
     const master = this.master;
     if (!ctx || !master || this.muted) return;
     const now = ctx.currentTime;
-    this.burst(0.12, 2400, 0.06, 0.11);
-    this.ping(1280, 0.12, 0.13);
-    this.ping(1920, 0.09, 0.08);
+    const pitch = 0.96 + Math.random() * 0.08;
+    this.burst(0.12, 2400 * pitch, 0.06, 0.11);
+    this.ping(1280 * pitch, 0.12, 0.13);
+    this.ping(1920 * pitch, 0.09, 0.08);
 
     const osc = ctx.createOscillator();
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.exponentialRampToValueAtTime(980, now + 0.22);
+    osc.frequency.setValueAtTime(240 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(980 * pitch, now + 0.22);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(0.1, now + 0.03);
@@ -194,7 +215,8 @@ export class AudioSynth {
   }
 
   landing(): void {
-    this.burst(0.14, 240, 0.09, 0.09);
+    const pitch = 0.92 + Math.random() * 0.16;
+    this.burst(0.14, 240 * pitch, 0.09, 0.09);
   }
 
   pickup(): void {

@@ -3,6 +3,7 @@ import { FIXED_STEP, FixedStepLoop } from "./core/loop.ts";
 import { hashSeed } from "./core/rng.ts";
 import { MOUTH_X, MOUTH_Y, PLAYER_Y, ZONE_METRES } from "./sim/constants.ts";
 import { inLatchRange } from "./sim/latch.ts";
+import { latchBonus } from "./sim/powerups.ts";
 import { Run, type DeathInfo } from "./sim/run.ts";
 import { roomAt } from "./gen/rooms.ts";
 import { BladeMesh } from "./render/bladeMesh.ts";
@@ -79,6 +80,9 @@ class Game {
   private hitStop = 0;
   private squash = 0;
   private squashVelocity = 0;
+  private fovPunch = 0;
+  private prevLatchable = false;
+  private lastCloseCalls = 0;
 
   constructor() {
     this.canvas = this.el<HTMLCanvasElement>("scene");
@@ -88,14 +92,14 @@ class Game {
       powerPreference: "high-performance",
       alpha: false,
     });
-    this.renderer.setPixelRatio(pixelRatioCap());
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
     const gl = this.renderer.getContext();
     const dbg = gl.getExtension("WEBGL_debug_renderer_info");
     const glName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
     const isSoftware = /swiftshader|llvmpipe|softwarerasterizer|basic render/i.test(glName);
+    this.renderer.setPixelRatio(isSoftware ? 1 : pixelRatioCap());
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = !isSoftware;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -139,9 +143,11 @@ class Game {
 
     // Authored assets stream in after the first frame; the procedural room
     // stays playable until they land, so a slow network cannot block the game.
-    void loadKit()
-      .then((kit) => this.kitchen.applyKit(kit))
-      .catch((error) => console.warn("assets unavailable, using procedural kitchen", error));
+    if (!isSoftware) {
+      void loadKit()
+        .then((kit) => this.kitchen.applyKit(kit))
+        .catch((error) => console.warn("assets unavailable, using procedural kitchen", error));
+    }
   }
 
   private el<T extends HTMLElement>(id: string): T {
@@ -260,7 +266,7 @@ class Game {
     const wasExtending = this.run.phase === "extending";
     const heldLen = this.run.blade.length;
     this.run.release();
-    if (wasExtending && this.run.phase === "retracting") {
+    if (wasExtending && this.run.phase === "retracting" && this.run.time > 0.4) {
       if (heldLen < 0.35) this.screens.flash("Hold longer to extend", "");
       else if (heldLen > 0.6) this.screens.flash("Missed hook — release on target", "");
     }
@@ -269,6 +275,7 @@ class Game {
   private startFromTitle(): void {
     if (this.state !== "title") return;
     this.audio.unlock();
+    this.audio.uiClick();
     this.beginRun();
     this.run.press();
   }
@@ -291,6 +298,9 @@ class Game {
     this.squashVelocity = 0;
     this.trauma = 0;
     this.hitStop = 0;
+    this.fovPunch = 0;
+    this.prevLatchable = false;
+    this.lastCloseCalls = 0;
     this.screens.showRun();
     this.screens.setBest(
       Math.max(this.save.data.best, this.run.distance),
@@ -305,6 +315,7 @@ class Game {
 
   private async restartRun(): Promise<void> {
     if (this.adBusy) return;
+    this.audio.uiClick();
     if (this.ads.canShowInterstitial()) {
       this.adBusy = true;
       this.screens.setAdBusy(true);
@@ -354,6 +365,7 @@ class Game {
     this.clock += dt;
     this.screens.tick(dt);
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
+    this.fovPunch = Math.max(0, this.fovPunch - dt * 14);
 
     if (this.state === "run") {
       const steps = this.loop.advance(dt);
@@ -364,6 +376,7 @@ class Game {
         }
         this.run.step(FIXED_STEP);
         if (this.run.blade.lastDelta > 0) this.audio.ratchet(this.run.blade.lastDelta);
+        if (this.run.phase === "extending") this.audio.tension(this.run.blade.stability);
         this.consumeEvents();
         if (this.run.phase === "dead") break;
       }
@@ -390,9 +403,14 @@ class Game {
           speed: this.run.blade.speed,
         },
         targetAnchor,
+        latchBonus(this.run.power),
       );
+    if (isLatchable && !this.prevLatchable && this.run.scoring.hooks < 2) {
+      this.screens.flash("RELEASE NOW!", "good");
+    }
+    this.prevLatchable = isLatchable;
     this.kitchen.setAnchorTarget(targetAnchor.x, targetAnchor.y, isLatchable);
-    this.kitchen.update(dt, this.clock, this.run.time);
+    this.kitchen.update(dt, this.clock, this.run.canTime, this.run.currentIndex, this.run.power.kind);
     this.vfx.update(dt);
     this.updateCamera(dt);
     this.bloom.render(this.scene, this.camera);
@@ -439,6 +457,11 @@ class Game {
           this.trauma = Math.max(this.trauma, 0.62);
           this.squash = -0.28;
           this.squashVelocity = 0;
+          if (this.run.scoring.closeCalls > this.lastCloseCalls) {
+            this.lastCloseCalls = this.run.scoring.closeCalls;
+            this.fovPunch = Math.max(this.fovPunch, 2.5);
+            this.screens.flash("CLOSE CALL! +20", "good");
+          }
           break;
         case "launch":
           this.audio.snap();
@@ -483,14 +506,27 @@ class Game {
         case "boost":
           this.audio.boost();
           this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
+          if (this.run.power.kind === "steam") {
+            this.screens.flash("STEAM READY", "good");
+          } else {
+            this.fovPunch = Math.max(this.fovPunch, 4.5);
+            this.screens.flash("STEAM SURGE! +30", "good");
+          }
           break;
         case "magnet":
           this.audio.magnet();
           this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
+          this.screens.flash("MAGNET 8s", "good");
           break;
         case "protect":
           this.audio.protect();
           this.vfx.trigger("save", this.run.playerX, this.run.playerY);
+          if (this.run.power.kind === "protect") {
+            this.screens.flash("SHIELD READY", "good");
+          } else {
+            this.fovPunch = Math.max(this.fovPunch, 3.5);
+            this.screens.flash("SHIELD SAVED YOU!", "good");
+          }
           break;
         case "sponge":
           break;
@@ -630,10 +666,10 @@ class Game {
 
     if (this.state === "title") {
       cx = run.playerX - 0.85 + Math.sin(this.clock * 0.25) * 0.35;
-      cy = portrait ? 1.55 : 1.38;
-      cz = portrait ? 5.8 : 4.7;
+      cy = portrait ? 1.85 : 1.55;
+      cz = portrait ? 5.9 : 4.8;
       lx = run.playerX + 0.55;
-      ly = 0.26;
+      ly = portrait ? 0.66 : 0.48;
     } else {
       const fallOffset = run.phase === "falling" ? Math.max(-0.55, run.playerY * 0.45) : 0;
       cx = run.playerX - (portrait ? 1.1 : 0.7);
@@ -648,9 +684,9 @@ class Game {
     this.camera.position.y += (cy - this.camera.position.y) * k;
     this.camera.position.z += (cz - this.camera.position.z) * k;
 
-    const targetFov = portrait ? 44 : 38;
+    const targetFov = (portrait ? 44 : 38) + this.fovPunch;
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
-      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-4 * dt));
+      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-8 * dt));
       this.camera.updateProjectionMatrix();
     }
 
@@ -700,6 +736,7 @@ class Game {
       // Test-only: stand the casing at a platform near `metres` and render it.
       warp: (metres: number): { metres: number; index: number } => {
         this.ensureRunning();
+        this.run.level.ensure(metres / 4 + 45);
         let best = this.run.level.platforms[0];
         for (const p of this.run.level.platforms) {
           if (Math.abs(p.metres - metres) < Math.abs(best.metres - metres)) best = p;
@@ -716,9 +753,12 @@ class Game {
         this.run.playerY = PLAYER_Y;
         this.run.prevPlayerX = best.standX;
         this.run.prevPlayerY = PLAYER_Y;
+        this.run.distance = best.metres;
         this.run.power.kind = "none";
         this.run.power.magnetT = 0;
+        this.kitchen.setFocus(best.standX);
         this.updateRoom();
+        this.kitchen.update(10, 0, 0);
         this.syncVisuals(1 / 60, 1);
         this.snapCamera();
         this.bloom.render(this.scene, this.camera);

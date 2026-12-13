@@ -110,7 +110,6 @@ export class Sponge {
     });
     padGeo.translate(0, 0.27, -0.315);
     this.pad = new THREE.Mesh(padGeo, padMaterial);
-    this.pad.castShadow = true;
 
     // Soap foam beads hugging the front/bottom edge (merged into one mesh = 1 draw call)
     const bubbles: THREE.BufferGeometry[] = [];

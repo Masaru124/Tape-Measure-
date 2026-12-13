@@ -118,7 +118,7 @@ export class BladeMesh {
 
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = true;
+    this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
 
     // Steel end hook: vertical plate, bent latch claw, and twin rivets, merged to one call.
@@ -141,7 +141,6 @@ export class BladeMesh {
     rivetA.dispose();
     rivetB.dispose();
     const hookMesh = new THREE.Mesh(merged ?? plateGeometry, this.hookMaterial);
-    hookMesh.castShadow = true;
     this.hook.add(hookMesh);
     this.hook.frustumCulled = false;
 

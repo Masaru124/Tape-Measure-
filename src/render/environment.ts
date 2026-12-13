@@ -4,6 +4,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { AssetKit } from "./assets.ts";
 import { createSoftTexture } from "./rulerTexture";
 import { MOUTH_X, MOUTH_Y, PLAYER_Y } from "../sim/constants.ts";
+import { canX } from "../sim/hazards.ts";
+import { powerPosition, type PowerKind } from "../sim/powerups.ts";
 import type { AnchorKind, PlatformSpec, PropKind } from "../gen/types.ts";
 import { roomAt, type RoomId } from "../gen/rooms.ts";
 import { ParticleField } from "./particles.ts";
@@ -147,6 +149,7 @@ function canvasTexture(
   draw: (ctx: CanvasRenderingContext2D, size: number) => void,
   repeatX = 1,
   repeatY = 1,
+  anisotropy = 4,
 ): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -159,13 +162,13 @@ function canvasTexture(
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatX, repeatY);
-  texture.anisotropy = 4;
+  texture.anisotropy = anisotropy;
   return texture;
 }
 
-function woodTexture(): THREE.CanvasTexture {
+function woodTexture(isSoftware = false): THREE.CanvasTexture {
   return canvasTexture(
-    512,
+    isSoftware ? 256 : 512,
     (ctx, size) => {
       ctx.fillStyle = "#946239";
       ctx.fillRect(0, 0, size, size);
@@ -185,12 +188,13 @@ function woodTexture(): THREE.CanvasTexture {
     },
     1,
     1,
+    isSoftware ? 1 : 4,
   );
 }
 
-function marbleTexture(): THREE.CanvasTexture {
+function marbleTexture(isSoftware = false): THREE.CanvasTexture {
   return canvasTexture(
-    512,
+    isSoftware ? 256 : 512,
     (ctx, size) => {
       const base = ctx.createLinearGradient(0, 0, size, size);
       base.addColorStop(0, "#f5efe5");
@@ -221,13 +225,14 @@ function marbleTexture(): THREE.CanvasTexture {
     },
     0.5,
     0.5,
+    isSoftware ? 1 : 4,
   );
 }
 
 /** Crisp offset subway brick tile for the backsplash and lower kitchen wall. */
-function subwayTileTexture(): THREE.CanvasTexture {
+function subwayTileTexture(isSoftware = false): THREE.CanvasTexture {
   return canvasTexture(
-    512,
+    isSoftware ? 256 : 512,
     (ctx, size) => {
       ctx.fillStyle = "#b8b2a6"; // mortar grout
       ctx.fillRect(0, 0, size, size);
@@ -260,13 +265,14 @@ function subwayTileTexture(): THREE.CanvasTexture {
     },
     1.15,
     1.15,
+    isSoftware ? 1 : 4,
   );
 }
 
 /** Warm matte plaster for the upper kitchen wall above the dado trim. */
-function plasterTexture(): THREE.CanvasTexture {
+function plasterTexture(isSoftware = false): THREE.CanvasTexture {
   return canvasTexture(
-    512,
+    isSoftware ? 256 : 512,
     (ctx, size) => {
       ctx.fillStyle = "#e8e1d5";
       ctx.fillRect(0, 0, size, size);
@@ -280,12 +286,13 @@ function plasterTexture(): THREE.CanvasTexture {
     },
     0.5,
     0.5,
+    isSoftware ? 1 : 4,
   );
 }
 
-function floorTexture(): THREE.CanvasTexture {
+function floorTexture(isSoftware = false): THREE.CanvasTexture {
   return canvasTexture(
-    512,
+    isSoftware ? 256 : 512,
     (ctx, size) => {
       ctx.fillStyle = "#7a6656";
       ctx.fillRect(0, 0, size, size);
@@ -311,6 +318,7 @@ function floorTexture(): THREE.CanvasTexture {
     },
     90,
     9,
+    isSoftware ? 1 : 4,
   );
 }
 
@@ -860,14 +868,15 @@ export class Kitchen {
   private skyMaterial!: THREE.MeshBasicMaterial;
   private readonly shelfMesh: THREE.InstancedMesh;
   private readonly keyLight: THREE.DirectionalLight;
+  private readonly isSoftware: boolean;
   private blockIndex = 0;
   private tierIndex = 0;
   private rangeStartX = 0;
   private readonly paletteColor = new THREE.Color();
   private readonly ventTimers = new Map<number, number>();
   private readonly anchorDummy = new THREE.Object3D();
-  private readonly puddleMesh: THREE.Mesh;
-  private readonly sawGroup: THREE.Group;
+  private readonly puddleInstances: THREE.InstancedMesh;
+  private readonly sawInstances: THREE.InstancedMesh;
   private focusX = 0;
   private targetAnchorX = 0;
   private targetAnchorY = 0;
@@ -885,22 +894,25 @@ export class Kitchen {
   private readonly shadowMaterial: THREE.MeshBasicMaterial;
 
   constructor(private readonly scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
-    scene.background = backdropTexture();
-    scene.fog = new THREE.Fog(0xd8cec0, 17, 46);
-
-    // Neutral studio IBL immediately from frame 1, upgraded to HDRI when loadKit() resolves.
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.55;
-    pmrem.dispose();
-
-    const hemisphere = new THREE.HemisphereLight(0xe4effc, 0x6b4b32, 0.52);
-    scene.add(hemisphere);
-
     const gl = renderer.getContext();
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     const glName = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "";
     const isSoftware = /swiftshader|llvmpipe|softwarerasterizer|basic render/i.test(glName);
+    this.isSoftware = isSoftware;
+
+    scene.background = isSoftware ? new THREE.Color(0xd8cec0) : backdropTexture();
+    scene.fog = new THREE.Fog(0xd8cec0, 17, 46);
+
+    if (!isSoftware) {
+      // Neutral studio IBL immediately from frame 1, upgraded to HDRI when loadKit() resolves.
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.55;
+      pmrem.dispose();
+    }
+
+    const hemisphere = new THREE.HemisphereLight(0xe4effc, 0x6b4b32, isSoftware ? 0.92 : 0.52);
+    scene.add(hemisphere);
 
     const key = new THREE.DirectionalLight(0xfff1d4, 1.48);
     key.position.set(-4.5, 7.5, 6.0);
@@ -922,20 +934,32 @@ export class Kitchen {
     fill.position.set(6, 3.2, -4.5);
     scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xffdfb4, 0.34);
-    rim.position.set(-2, 3.0, -5.5);
-    scene.add(rim);
+    if (!isSoftware) {
+      const rim = new THREE.DirectionalLight(0xffdfb4, 0.34);
+      rim.position.set(-2, 3.0, -5.5);
+      scene.add(rim);
+    }
 
-    const wood = new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0xffffff, roughness: 0.62, metalness: 0.04 });
-    const marble = new THREE.MeshStandardMaterial({ map: marbleTexture(), color: 0xe6dfd2, roughness: 0.36, metalness: 0.03 });
-    const tile = new THREE.MeshStandardMaterial({ map: subwayTileTexture(), color: 0xffffff, roughness: 0.34, metalness: 0.02 });
-    const wall = new THREE.MeshStandardMaterial({ map: plasterTexture(), color: 0xffffff, roughness: 0.85, metalness: 0.0 });
-    const floor = new THREE.MeshStandardMaterial({ map: floorTexture(), color: 0xffffff, roughness: 0.52, metalness: 0.05 });
+    const makeRoomMat = (
+      map: THREE.Texture,
+      color: number,
+      roughness: number,
+      metalness: number,
+    ): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial =>
+      isSoftware
+        ? new THREE.MeshLambertMaterial({ map, color })
+        : new THREE.MeshStandardMaterial({ map, color, roughness, metalness });
+
+    const wood = makeRoomMat(woodTexture(isSoftware), 0xffffff, 0.62, 0.04);
+    const marble = makeRoomMat(marbleTexture(isSoftware), 0xe6dfd2, 0.36, 0.03);
+    const tile = makeRoomMat(subwayTileTexture(isSoftware), 0xffffff, 0.34, 0.02);
+    const wall = makeRoomMat(plasterTexture(isSoftware), 0xffffff, 0.85, 0.0);
+    const floor = makeRoomMat(floorTexture(isSoftware), 0xffffff, 0.52, 0.05);
     for (const m of [wood, marble]) m.map?.repeat.set(0.45, 0.45);
     tile.map?.repeat.set(180, 1.4);
     wall.map?.repeat.set(90, 1.0);
-    const brass = new THREE.MeshStandardMaterial({ color: 0xdba938, roughness: 0.26, metalness: 0.88 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xd0d6dc, roughness: 0.2, metalness: 0.94 });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xdba938, roughness: 0.28, metalness: 0.85 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xaab2ba, roughness: 0.42, metalness: 0.65 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x2c241e, roughness: 0.72, metalness: 0.08 });
 
     this.materials = { wood, marble, tile, wall, floor, brass, chrome, dark };
@@ -954,7 +978,6 @@ export class Kitchen {
     for (const [kind, geometry] of anchorShapes) {
       const mesh = new THREE.InstancedMesh(geometry, anchorMaterial, 24);
       mesh.frustumCulled = false;
-      mesh.castShadow = true;
       mesh.count = 0;
       scene.add(mesh);
       this.anchors.set(kind, mesh);
@@ -975,7 +998,6 @@ export class Kitchen {
     for (const [kind, geometry] of clutterShapes) {
       const mesh = new THREE.InstancedMesh(geometry, clutterMat, 32);
       mesh.frustumCulled = false;
-      mesh.castShadow = true;
       mesh.count = 0;
       scene.add(mesh);
       this.clutter.set(kind, mesh);
@@ -996,7 +1018,6 @@ export class Kitchen {
     this.ventMesh = makeHazardInstanced(buildVentGeometry(), 16);
     this.ladleMesh = makeHazardInstanced(buildLadleGeometry(), 16);
     this.canMesh = makeHazardInstanced(buildCanGeometry(), 16);
-    this.canMesh.castShadow = true;
     this.honeyMesh = makeHazardInstanced(buildHoneyGeometry(), 16);
 
     this.puddleMaterial = new THREE.MeshStandardMaterial({
@@ -1058,20 +1079,21 @@ export class Kitchen {
     this.glowInstances.count = 0;
     scene.add(this.glowInstances);
 
-    this.puddleMesh = new THREE.Mesh(new THREE.CircleGeometry(0.55, 28), this.puddleMaterial);
-    this.puddleMesh.rotation.x = -Math.PI / 2;
-    this.puddleMesh.visible = false;
-    scene.add(this.puddleMesh);
+    const puddleGeo = new THREE.CircleGeometry(0.5, 28);
+    puddleGeo.rotateX(-Math.PI / 2);
+    this.puddleInstances = new THREE.InstancedMesh(puddleGeo, this.puddleMaterial, 8);
+    this.puddleInstances.frustumCulled = false;
+    this.puddleInstances.count = 0;
+    scene.add(this.puddleInstances);
 
-    this.sawGroup = new THREE.Group();
-    const sawMesh = new THREE.Mesh(
+    this.sawInstances = new THREE.InstancedMesh(
       buildSawAssemblyGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.85 }),
+      8,
     );
-    sawMesh.castShadow = true;
-    this.sawGroup.add(sawMesh);
-    this.sawGroup.visible = false;
-    scene.add(this.sawGroup);
+    this.sawInstances.frustumCulled = false;
+    this.sawInstances.count = 0;
+    scene.add(this.sawInstances);
 
     this.buildWindowWall(scene);
 
@@ -1082,8 +1104,6 @@ export class Kitchen {
     });
     this.shelfMesh = new THREE.InstancedMesh(buildWallShelfGeometry(), shelfMat, 12);
     this.shelfMesh.frustumCulled = false;
-    this.shelfMesh.castShadow = true;
-    this.shelfMesh.receiveShadow = true;
     this.shelfMesh.count = 0;
     scene.add(this.shelfMesh);
 
@@ -1262,9 +1282,10 @@ export class Kitchen {
    * positioned cleanly on the wall between windows.
    */
   applyKit(kit: AssetKit): void {
+    if (this.isSoftware) return;
     if (kit.hdr) {
       this.scene.environment = kit.hdr;
-      this.scene.environmentIntensity = 0.48;
+      this.scene.environmentIntensity = 0.42;
     }
     if (kit.textures.wood) {
       const mat = this.materials.wood as THREE.MeshStandardMaterial;
@@ -1307,7 +1328,6 @@ export class Kitchen {
     for (const [key, list] of byKey) {
       const mesh = new THREE.Mesh(mergeBoxes(list), this.materials[key] as THREE.Material);
       mesh.receiveShadow = key === "marble" || key === "wood";
-      mesh.castShadow = key === "marble";
       this.scene.add(mesh);
       this.merged.set(key, mesh);
     }
@@ -1441,38 +1461,44 @@ export class Kitchen {
     this.targetLatchable = latchable;
   }
 
-  private placeHazards(): void {
-    let puddle: PlatformSpec | null = null;
-    let saw: PlatformSpec | null = null;
+  private placeHazards(elapsed: number): void {
+    let puddleSlot = 0;
+    let sawSlot = 0;
+    const dummy = this.anchorDummy;
     for (const segment of this.built) {
       const p = segment.platform;
-      if (p.puddle && p.puddle.x > this.focusX - 4 && (!puddle || p.puddle.x < puddle.puddle!.x)) puddle = p;
-      if (p.saw && p.saw.x > this.focusX - 4 && (!saw || p.saw.x < saw.saw!.x)) saw = p;
+      if (p.puddle && puddleSlot < 8 && p.puddle.x > this.focusX - 4) {
+        dummy.position.set(p.puddle.x, 0.008, 0.08);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(p.puddle.width, 1, 0.72);
+        dummy.updateMatrix();
+        this.puddleInstances.setMatrixAt(puddleSlot++, dummy.matrix);
+      }
+      if (p.saw && sawSlot < 8 && p.saw.x > this.focusX - 4) {
+        dummy.position.set(p.saw.x, p.saw.y + 0.16, 0.16);
+        dummy.rotation.set(0, 0, -elapsed * 8.5);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        this.sawInstances.setMatrixAt(sawSlot++, dummy.matrix);
+      }
     }
-    if (puddle?.puddle) {
-      this.puddleMesh.visible = true;
-      this.puddleMesh.position.set(puddle.puddle.x, FLOOR_Y + 0.01, 0.18);
-      this.puddleMesh.scale.set(puddle.puddle.width, puddle.puddle.width * 1.75, 1);
-    } else {
-      this.puddleMesh.visible = false;
-    }
-    if (saw?.saw) {
-      this.sawGroup.visible = true;
-      this.sawGroup.position.set(saw.saw.x, saw.saw.y + 0.17, 0.16);
-    } else {
-      this.sawGroup.visible = false;
-    }
+    this.puddleInstances.count = puddleSlot;
+    this.puddleInstances.instanceMatrix.needsUpdate = true;
+    this.sawInstances.count = sawSlot;
+    this.sawInstances.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt: number, elapsed: number, runTime = elapsed): void {
-    this.placeHazards();
-    this.placeExtras(elapsed, runTime);
+  update(
+    dt: number,
+    elapsed: number,
+    canTime = 0,
+    activeIndex = 0,
+    activePower: PowerKind | "none" = "none",
+  ): void {
+    this.placeHazards(elapsed);
+    this.placeExtras(elapsed, canTime, activeIndex);
     this.layoutWallProps();
     this.lerpPalette(dt);
-
-    if (this.sawGroup.visible) {
-      this.sawGroup.rotation.z -= dt * 8.5;
-    }
 
     for (const segment of this.built) {
       const vent = segment.platform.vent;
@@ -1541,21 +1567,27 @@ export class Kitchen {
       const hex = kind === "steam" ? 0xff8c1a : kind === "magnet" ? 0x2fb6ff : 0x7dff9a;
       const bob = Math.sin(elapsed * 2.4 + p.index) * 0.05;
       const pulse = 1 + Math.sin(elapsed * 4 + p.index) * 0.08;
-      const px = p.endX - 0.62;
-      this.anchorDummy.position.set(px, 0.44 + bob, 0.16);
+      const { x: px, y: py } = powerPosition(p);
+      this.anchorDummy.position.set(px, py + bob, 0.16);
       this.anchorDummy.rotation.set(0.12, elapsed * 1.5 + p.index, 0);
       this.anchorDummy.scale.setScalar(pulse);
       this.anchorDummy.updateMatrix();
       const body = this.powerBodies[kind];
       body.setMatrixAt(bodySlots[kind], this.anchorDummy.matrix);
       bodySlots[kind] += 1;
-      glow(px, 0.44 + bob, 0.1, 1.05 * pulse, hex, false);
+      glow(px, py + bob, 0.1, 1.05 * pulse, hex, false);
       glow(px, 0.012, 0.16, 0.65 * pulse, hex, true);
     }
     for (const kind of ["steam", "magnet", "protect"] as const) {
       const body = this.powerBodies[kind];
       body.count = bodySlots[kind];
       body.instanceMatrix.needsUpdate = true;
+    }
+
+    if (activePower !== "none") {
+      const auraHex = activePower === "steam" ? 0xff8c1a : activePower === "magnet" ? 0x2fb6ff : 0x4dff9e;
+      const pulse = 0.92 + Math.sin(elapsed * 6.5) * 0.12;
+      glow(this.focusX, 0.24, 0.16, 0.88 * pulse, auraHex, false);
     }
 
     // Active latch target reticle glow (soft amber halo that brightens cleanly when latchable)
@@ -1571,7 +1603,7 @@ export class Kitchen {
         glow(p.saw.x, 0.012, 0.16, 0.78 * beat + 0.2, 0xff3b1f, true);
       }
       if (p.puddle && p.puddle.x > this.focusX - 4) {
-        glow(p.puddle.x, FLOOR_Y + 0.012, 0.18, p.puddle.width * 1.85, 0xff5233, true);
+        glow(p.puddle.x, 0.012, 0.08, p.puddle.width * 1.15, 0xff5233, true);
       }
     }
 
@@ -1581,7 +1613,7 @@ export class Kitchen {
     this.particles.update(dt);
   }
 
-  private placeExtras(elapsed: number, runTime: number): void {
+  private placeExtras(elapsed: number, canTime: number, activeIndex: number): void {
     let vSlot = 0;
     let lSlot = 0;
     let cSlot = 0;
@@ -1598,20 +1630,23 @@ export class Kitchen {
         this.ventMesh.setMatrixAt(vSlot++, dummy.matrix);
       }
       if (p.ladle && lSlot < 16) {
-        const swing = Math.sin(elapsed * 2.6 + p.index) * 0.1;
-        dummy.position.set(p.ladle.x + swing, p.ladle.y, 0.05);
-        dummy.rotation.set(0, 0, swing * 0.7);
+        const bob = Math.sin(elapsed * 2.6 + p.index) * 0.015;
+        dummy.position.set(p.ladle.x, p.ladle.y + bob, 0.05);
+        dummy.rotation.set(0, 0, bob * 1.5);
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
         this.ladleMesh.setMatrixAt(lSlot++, dummy.matrix);
       }
-      if (p.can && cSlot < 16) {
-        const x = Math.max(p.startX, p.can.x - p.can.speed * runTime);
-        dummy.position.set(x, 0.12, 0.05);
-        dummy.rotation.set(0, 0, runTime * p.can.speed * 6.5);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        this.canMesh.setMatrixAt(cSlot++, dummy.matrix);
+      if (p.can && p.index >= activeIndex && cSlot < 16) {
+        const t = p.index === activeIndex ? canTime : 0;
+        const cx = canX(p.can, t);
+        if (cx >= p.startX - 0.6 && cx <= p.endX + 0.6) {
+          dummy.position.set(cx, p.can.radius, 0.05);
+          dummy.rotation.set(0, 0, -(cx - p.can.x) / p.can.radius);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          this.canMesh.setMatrixAt(cSlot++, dummy.matrix);
+        }
       }
       if (p.honey && hSlot < 16) {
         dummy.position.set(p.honey.x, 0, 0.02);
@@ -1725,7 +1760,6 @@ export function createTapeCase(): TapeCase {
   const bottomFoot = new THREE.BoxGeometry(0.28, 0.032, 0.222).translate(0.02, -0.152, 0);
   const lockSlider = new THREE.BoxGeometry(0.068, 0.034, 0.065).translate(0.14, 0.15, 0);
   const darkMesh = new THREE.Mesh(mergeColored([gripBase, topBumper, bottomFoot, lockSlider]), dark);
-  darkMesh.castShadow = true;
 
   // Chrome belt clip + brass mouth plate merged with vertex colors (1 draw call)
   const clip = colorize(new THREE.BoxGeometry(0.024, 0.16, 0.048).translate(-0.205, 0.03, 0), 0xd2d8de);

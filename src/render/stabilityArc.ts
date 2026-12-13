@@ -88,7 +88,7 @@ void main() {
   col = mix(col, vec3(0.92, 0.74, 0.24), hub);
   col = mix(col, vec3(0.32, 0.26, 0.20), bezel * 0.95);
 
-  float alpha = clamp(max(face * 0.86, bezel * 0.95), 0.0, 1.0);
+  float alpha = clamp(max(face * 0.96, bezel * 0.98), 0.0, 1.0);
   gl_FragColor = vec4(col, alpha);
 }
 `;

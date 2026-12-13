@@ -1,16 +1,17 @@
 /**
  * Deterministic Kitchen chunk generator. Pure: no Three.js, DOM or SDK.
  *
- * Every gap is checked at build time. If a template's requested gap is
- * outside the current reach budget, the gap is clamped and a safe fallback is
- * used, so a generated run can never require more than 92% of standout.
+ * Each PlatformSpec owns the surface hazards sitting on its own counter
+ * (`puddle`, `saw`, `vent`, `can`, `honey`) and the aerial `ladle` in its
+ * landing approach, while `anchor` sits at the outgoing edge `endX + gap + HOOK_OFFSET`.
  */
 
 import { mulberry32, type Rng } from "../core/rng.ts";
 import { HOOK_OFFSET, LAUNCH_K, METRES_PER_UNIT, STAND_BACK } from "../sim/constants.ts";
 import { powerForPlatform } from "../sim/powerups.ts";
 import { CHUNK_TEMPLATES, type ChunkTemplate } from "./chunks.ts";
-import { gapSolvable, maxGapAt } from "./budget.ts";import { landingX, latchLength, solveTable } from "./fairness.ts";
+import { gapSolvable, maxGapAt } from "./budget.ts";
+import { landingX, latchLength, solveTable } from "./fairness.ts";
 import { inRestWindow, roomAt } from "./rooms.ts";
 import type { AnchorKind, PlatformSpec, PropKind, PropSpec } from "./types.ts";
 
@@ -50,8 +51,8 @@ export class LevelGenerator {
   private append(): PlatformSpec {
     const index = this.nextIndex++;
     const isStart = index === 0;
-    let length = isStart ? FIRST_LENGTH : 3.4 + this.rng() * 0.8;
-    // A steam pick-up on the previous table boosts this landing: lengthen this table to absorb it.
+    let length = isStart ? FIRST_LENGTH : 3.55 + this.rng() * 0.8;
+    // Give slightly more runway when a previous platform held a steam boost.
     if (!isStart && powerForPlatform(index - 1) === "steam") length += 0.3;
     const startX = this.nextStart;
     let endX = startX + length;
@@ -69,40 +70,39 @@ export class LevelGenerator {
     const extra = template.extra;
     const wanted = template.gapMin + (template.gapMax - template.gapMin) * this.rng();
     const restCap = rest ? Math.min(maxGap, 0.95) : maxGap;
-    // Speed ramp past 150 m: shrink the gap by bonus/LAUNCH_K so the faster
-    // launch (same bonus in the fairness solver) lands in the same place.
     const bonus = metres <= 150 ? 0 : Math.min(0.27, ((metres - 150) / 150) * 0.09);
     const gap = Math.max(this.smallestGap, Math.min(wanted, restCap) - bonus / LAUNCH_K);
 
     const anchorX = endX + gap + HOOK_OFFSET;
     const anchorY = 0.3 - template.drop;
-    const nextStartX = endX + gap;
     const anchorKind: AnchorKind = template.anchor;
 
     const nutA = { x: endX + gap * 0.52, y: 0.95, taken: false };
     const nuts = [nutA];
     if (template.nuts === 2) {
-      nuts.push({ x: nextStartX + 0.75, y: 0.58, taken: false });
+      nuts.push({ x: startX + length * 0.52, y: 0.6, taken: false });
     }
 
+    // Surface hazards belong to THIS platform (`startX..endX`) so physics and
+    // visuals agree 1:1 with no off-by-one platform shift.
     const puddle =
-      template.hazard === "coffee"
-        ? { x: nextStartX + 0.4, width: 0.78 }
+      !isStart && template.hazard === "coffee"
+        ? { x: startX + 0.42, width: 0.78 }
         : null;
     const saw =
-      template.hazard === "saw"
-        ? { x: nextStartX + 0.45, y: 0.035, radius: 0.24 }
+      !isStart && template.hazard === "saw"
+        ? { x: startX + 0.46, y: 0.035, radius: 0.24 }
         : null;
 
-    // One new obstacle per room, sitting before the stop point so a clean
-    // landing never touches it. Only a short landing slides across it.
-    const vent = extra === "vent" ? { x: nextStartX + 0.45, radius: 0.26 } : null;
+    const vent = !isStart && extra === "vent" ? { x: startX + 1.25, radius: 0.26 } : null;
     const ladle =
-      extra === "ladle" ? { x: endX + gap * 0.5, y: 0.66, radius: 0.2 } : null;
-    // A rolling can speeds up with depth, so a long run stays a real threat.
-    const canSpeed = 0.45 + Math.min(0.35, Math.max(0, metres - 100) / 700);
-    const can = extra === "can" ? { x: nextStartX + 1.35, speed: canSpeed, radius: 0.18 } : null;
-    const honey = extra === "honey" ? { x: nextStartX + 0.85, width: 0.9 } : null;
+      !isStart && extra === "ladle" ? { x: startX + 2.35, y: 0.96, radius: 0.19 } : null;
+    const canSpeed = 0.85 + Math.min(0.45, Math.max(0, metres - 100) / 500);
+    const can =
+      !isStart && extra === "can"
+        ? { x: startX + 0.28, speed: canSpeed, radius: 0.18, dir: 1 as const }
+        : null;
+    const honey = !isStart && extra === "honey" ? { x: startX + 1.45, width: 0.88 } : null;
 
     const props = this.makeProps(startX, endX, isStart, template);
     const platform: PlatformSpec = {
@@ -128,16 +128,11 @@ export class LevelGenerator {
       props,
     };
 
-    // Runtime solvability guard. The clamp above should make this true; a
-    // final check protects future tuning changes.
     if (!gapSolvable(endX, platform.anchor.x, metres)) {
       platform.gapWidth = Math.max(this.smallestGap, maxGap);
       platform.anchor.x = endX + platform.gapWidth + HOOK_OFFSET;
     }
 
-    // Solvability guard. A hazard that covers the whole clearing band makes a
-    // table unwinnable, whatever the gap. Drop it here rather than let the
-    // template pick decide, and never touch the gap: the landing stays put.
     const previous = this.platforms[this.platforms.length - 1];
     if (previous && !solveTable(previous, platform).ok) {
       platform.hazard = "none";
@@ -149,9 +144,6 @@ export class LevelGenerator {
         platform.can = null;
         platform.honey = null;
       }
-      // Still unfair: the table is too short (or too long) for the only
-      // reachable landing. Move the table edge, never the hazard, so the run
-      // stays winnable and the previous table's gap is not touched.
       if (!solveTable(previous, platform).ok) {
         const base = latchLength(previous);
         const reach = landingX(previous.standX, base, previous.metres);
@@ -161,7 +153,6 @@ export class LevelGenerator {
         platform.metres = Math.max(0, (edge - this.firstPlayerX) * METRES_PER_UNIT);
         platform.anchor.x = edge + gap + HOOK_OFFSET;
         platform.standX = edge - STAND_BACK;
-        this.nextStart = edge + gap;
         endX = edge;
       }
     }
@@ -185,8 +176,6 @@ export class LevelGenerator {
       (entry) =>
         entry.gapMin <= Math.max(maxGap, gapMin) + 0.02 && entry.minMetres <= metres && entry.room === room,
     );
-    // A rest table is calm: prefer no fresh hazard and no room obstacle.
-    // Beam has no template with both none, so fall back to no fresh hazard.
     if (rest) {
       const calmest = viable.filter((entry) => entry.hazard === "none" && entry.extra === "none");
       const humble = viable.filter((entry) => entry.hazard === "none");
@@ -199,17 +188,12 @@ export class LevelGenerator {
         if (anyCalm.length > 0) viable = anyCalm;
       }
     }
-    // Never the same template twice in a row.
     const fresh = viable.filter((entry) => entry.id !== this.lastTemplateId);
     if (fresh.length > 0) viable = fresh;
     if (viable.length === 0) {
       const fallback = CHUNK_TEMPLATES.filter((entry) => entry.room === room);
       return fallback[0] ?? CHUNK_TEMPLATES[0];
     }
-    // Density ramp: hazards get likelier with depth while calm tables get
-    // rarer, so 50 m and 500 m do not read the same. The solvability guard in
-    // `append` removes any hazard a table cannot be cleared past, so this only
-    // changes how often a *fair* hazard appears.
     const pressure = Math.min(1, Math.max(0, metres - 50) / 350);
     let total = 0;
     const weighted: { entry: ChunkTemplate; weight: number }[] = [];

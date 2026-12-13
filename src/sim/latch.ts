@@ -43,26 +43,26 @@ export function withinAssistCone(probe: LatchProbe, target: LatchTarget): boolea
 }
 
 /** The effective latch radius before timers. */
-export function effectiveRadius(probe: LatchProbe, target: LatchTarget): number {
-  return LATCH_RADIUS + (withinAssistCone(probe, target) ? LATCH_ASSIST : 0);
+export function effectiveRadius(probe: LatchProbe, target: LatchTarget, bonus = 0): number {
+  return LATCH_RADIUS + bonus + (withinAssistCone(probe, target) ? LATCH_ASSIST : 0);
 }
 
 /** True when the tip is physically inside the latch radius right now. */
-export function inLatchRange(probe: LatchProbe, target: LatchTarget): boolean {
-  return distanceTo(probe, target) <= effectiveRadius(probe, target);
+export function inLatchRange(probe: LatchProbe, target: LatchTarget, bonus = 0): boolean {
+  return distanceTo(probe, target) <= effectiveRadius(probe, target, bonus);
 }
 
 /**
  * Early release: if the tip will enter the radius during the next 100 ms of
  * extension, the press counts as a latch. This is the input buffer.
  */
-export function inBufferWindow(probe: LatchProbe, target: LatchTarget): boolean {
-  const radius = effectiveRadius(probe, target);
+export function inBufferWindow(probe: LatchProbe, target: LatchTarget, bonus = 0): boolean {
+  const radius = effectiveRadius(probe, target, bonus);
   const predicted = distanceTo(probe, target) - Math.max(0, probe.speed) * 0.1;
   return predicted <= radius;
 }
 
 /** Coyote: a release just after the tip swept past the anchor still latches. */
-export function inCoyoteRange(probe: LatchProbe, target: LatchTarget): boolean {
-  return distanceTo(probe, target) <= effectiveRadius(probe, target) * 1.5;
+export function inCoyoteRange(probe: LatchProbe, target: LatchTarget, bonus = 0): boolean {
+  return distanceTo(probe, target) <= effectiveRadius(probe, target, bonus) * 1.5;
 }

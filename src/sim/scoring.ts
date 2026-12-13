@@ -12,6 +12,7 @@ export class Scoring {
   combo = 0;
   bestCombo = 0;
   closeCalls = 0;
+  bonus = 0;
   score = 0;
 
   reset(): void {
@@ -20,6 +21,7 @@ export class Scoring {
     this.combo = 0;
     this.bestCombo = 0;
     this.closeCalls = 0;
+    this.bonus = 0;
     this.score = 0;
   }
 
@@ -36,12 +38,17 @@ export class Scoring {
     this.score = Math.round(this.distance + this.hookScore());
   }
 
+  addBonus(points: number): void {
+    this.bonus += points;
+    this.score = Math.round(this.distance + this.hookScore());
+  }
+
   resetCombo(): void {
     this.combo = 0;
     this.score = Math.round(this.distance + this.hookScore());
   }
 
   private hookScore(): number {
-    return this.hooks * 5 * Math.max(1, this.combo) + this.closeCalls * 20;
+    return this.hooks * 5 * Math.max(1, this.combo) + this.closeCalls * 20 + this.bonus;
   }
 }

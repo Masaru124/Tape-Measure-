@@ -1,7 +1,7 @@
 /**
  * Fairness solver. For a table, tries every blade length a player could
- * release at (the latch window) and proves at least one lands on the next
- * table. Pure: same constants as the sim, no rendering.
+ * release at (the latch window) and proves at least one lands safely on the
+ * next table while clearing its ladle, vent, honey, saw, and coffee hazards.
  */
 
 import {
@@ -12,7 +12,9 @@ import {
   LAUNCH_K,
   LAUNCH_LIFT,
   MOUTH_X,
+  PLAYER_Y,
 } from "../sim/constants.ts";
+import { inLadle, inPuddle, inSaw, pathHitsHoney, pathHitsVent } from "../sim/hazards.ts";
 import { landingAt } from "../sim/landing.ts";
 import type { PlatformSpec } from "./types.ts";
 
@@ -37,6 +39,19 @@ export function landingX(fromX: number, length: number, metres = 0): number {
   return fromX + horizontalSpeed(length, metres) * AIR_TIME;
 }
 
+function hitsLadleOnArc(fromX: number, vx: number, to: PlatformSpec): boolean {
+  const ladle = to.ladle;
+  if (!ladle) return false;
+  for (let offset = -ladle.radius; offset <= ladle.radius; offset += 0.06) {
+    const sampleX = ladle.x + offset;
+    const t = (sampleX - fromX) / vx;
+    if (t <= 0 || t >= AIR_TIME) continue;
+    const y = PLAYER_Y + LAUNCH_LIFT * t - 0.5 * GRAVITY * t * t;
+    if (inLadle(ladle, sampleX, y)) return true;
+  }
+  return false;
+}
+
 export interface TableSolution {
   ok: boolean;
   /** The length with the most room to spare, or null when nothing clears. */
@@ -54,8 +69,14 @@ export function solveTable(from: PlatformSpec, to: PlatformSpec, step = 0.02): T
   let margin = -Infinity;
   for (let held = base - LATCH_WINDOW; held <= base + LATCH_WINDOW + 1e-9; held += step) {
     if (held < 0.05) continue;
-    const x = landingX(from.standX, held, from.metres);
+    const vx = horizontalSpeed(held, from.metres);
+    const x = from.standX + vx * AIR_TIME;
     if (landingAt(x, to) !== "table") continue;
+    if (hitsLadleOnArc(from.standX, vx, to)) continue;
+    if (to.puddle && inPuddle(to.puddle, x)) continue;
+    if (to.saw && inSaw(to.saw, x, PLAYER_Y)) continue;
+    if (to.vent && pathHitsVent(to.vent, x, to.standX)) continue;
+    if (to.honey && pathHitsHoney(to.honey, x, to.standX)) continue;
     const room = Math.min(x - to.startX, to.endX - x);
     if (room > margin) {
       margin = room;

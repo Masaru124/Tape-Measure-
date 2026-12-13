@@ -23,6 +23,7 @@ export interface CanSpec {
   x: number;
   speed: number;
   radius: number;
+  dir?: 1 | -1;
 }
 
 /** A sticky patch that ruins the landing slide. */

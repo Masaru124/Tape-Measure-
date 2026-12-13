@@ -34,10 +34,12 @@ export class Hud {
       this.distance.textContent = String(rounded);
     }
     if (nuts !== this.lastNuts) {
+      if (this.lastNuts >= 0 && nuts > this.lastNuts) this.pop(this.nuts.parentElement);
       this.lastNuts = nuts;
       this.nuts.textContent = String(nuts);
     }
     if (combo !== this.lastCombo) {
+      if (this.lastCombo >= 0 && combo > this.lastCombo) this.pop(this.combo);
       this.lastCombo = combo;
       this.combo.textContent = `x${Math.max(1, combo)}`;
     }
@@ -75,5 +77,13 @@ export class Hud {
     }
     this.lastTier = -1;
     this.lastPower = "";
+  }
+
+  private pop(node: HTMLElement | null): void {
+    if (!node || typeof node.animate !== "function") return;
+    node.animate(
+      [{ transform: "scale(1.22)" }, { transform: "scale(1)" }],
+      { duration: 140, easing: "ease-out" },
+    );
   }
 }
