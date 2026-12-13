@@ -1,98 +1,135 @@
 /**
- * Diegetic stability dial next to the casing. A dark face, a rim arc that grows
- * with S, a hub and a radial needle, so it reads as an instrument and not as an
- * empty floating ring. Geometry is created once; update() allocates nothing.
+ * Diegetic stability dial next to the casing. Rendered as a single SDF shader
+ * quad so it costs 1 draw call (down from 8) with crisp anti-aliased ticks,
+ * danger bands, and a sweeping needle. Zero per-frame allocations.
  */
 
 import * as THREE from "three";
 
-const ARC = Math.PI * 1.45;
-const FACE_RADIUS = 0.205;
-const NEEDLE_LENGTH = 0.145;
+const DIAL_VERT = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const DIAL_FRAG = `
+uniform float uStability;
+uniform float uFolding;
+uniform float uTime;
+varying vec2 vUv;
+
+float sdSegment(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0;
+  float r = length(p);
+  float aa = 0.032;
+
+  // Outer bezel + dark brushed gauge face
+  float face = 1.0 - smoothstep(0.84 - aa, 0.84 + aa, r);
+  float bezel = smoothstep(0.79, 0.82, r) * (1.0 - smoothstep(0.87, 0.90, r));
+  if (face + bezel < 0.01) discard;
+
+  // Angle runs from -130 deg (bottom-left) clockwise to +130 deg (bottom-right)
+  float rawAng = atan(p.x, p.y); // 0 at top (+Y), positive clockwise
+  float maxHalf = 2.268928; // 130 deg
+  float t = (rawAng + maxHalf) / (2.0 * maxHalf);
+  float inArc = step(0.0, t) * step(t, 1.0);
+
+  // Arc track & active fill
+  float ringDist = abs(r - 0.64);
+  float track = (1.0 - smoothstep(0.085 - aa, 0.085 + aa, ringDist)) * inArc;
+  float fillMask = track * (1.0 - smoothstep(uStability - 0.012, uStability + 0.012, t));
+
+  vec3 trackCol = vec3(0.16, 0.12, 0.09);
+  // Subtle zone tint on the empty track (amber 0.70..0.88, red > 0.88)
+  if (t > 0.88) trackCol = vec3(0.32, 0.11, 0.09);
+  else if (t > 0.70) trackCol = vec3(0.30, 0.22, 0.08);
+
+  vec3 safeCol = vec3(0.24, 0.82, 0.46);
+  vec3 warnCol = vec3(1.0, 0.76, 0.14);
+  vec3 critCol = vec3(1.0, 0.24, 0.14);
+  vec3 fillCol = uStability < 0.70
+    ? mix(safeCol, warnCol, uStability / 0.70 * 0.35)
+    : uStability < 0.88
+      ? mix(warnCol, critCol, (uStability - 0.70) / 0.18 * 0.55)
+      : critCol;
+
+  float pulse = uFolding > 0.5 ? (1.25 + 0.35 * sin(uTime * 28.0)) : (uStability > 0.84 ? 1.08 + 0.14 * sin(uTime * 16.0) : 1.0);
+
+  // Scale tick marks at 0.25, 0.50, 0.70, 0.85, 0.95
+  float tickAlpha = 0.0;
+  for (int i = 0; i < 5; i++) {
+    float ft = i == 0 ? 0.25 : i == 1 ? 0.50 : i == 2 ? 0.70 : i == 3 ? 0.85 : 0.95;
+    float a = ft * (2.0 * maxHalf) - maxHalf;
+    vec2 dir = vec2(sin(a), cos(a));
+    float dTick = sdSegment(p, dir * 0.49, dir * 0.77);
+    tickAlpha = max(tickAlpha, 1.0 - smoothstep(0.014, 0.032, dTick));
+  }
+
+  // Rotating needle + center brass hub
+  float nAng = clamp(uStability, 0.02, 1.0) * (2.0 * maxHalf) - maxHalf;
+  vec2 nDir = vec2(sin(nAng), cos(nAng));
+  float dNeedle = sdSegment(p, -nDir * 0.10, nDir * 0.60);
+  float needle = 1.0 - smoothstep(0.022, 0.044, dNeedle);
+  float hub = 1.0 - smoothstep(0.11, 0.145, r);
+
+  vec3 col = vec3(0.09, 0.07, 0.05) * face;
+  col = mix(col, trackCol, track * 0.9);
+  col = mix(col, fillCol * pulse, fillMask);
+  col = mix(col, vec3(0.95, 0.90, 0.78), tickAlpha * 0.65);
+  col = mix(col, vec3(0.98, 0.96, 0.90), needle);
+  col = mix(col, vec3(0.92, 0.74, 0.24), hub);
+  col = mix(col, vec3(0.32, 0.26, 0.20), bezel * 0.95);
+
+  float alpha = clamp(max(face * 0.86, bezel * 0.95), 0.0, 1.0);
+  gl_FragColor = vec4(col, alpha);
+}
+`;
 
 export class StabilityArc {
   readonly group = new THREE.Group();
-  private readonly fill: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
-  private readonly needle: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
-  private readonly fillStart: number;
+  private readonly material: THREE.ShaderMaterial;
   private lastStability = -1;
   private lastFolding = false;
+  private elapsed = 0;
 
   constructor() {
-    // Opaque-ish face: gives the dial a body, so it is never an empty ring.
-    const face = new THREE.Mesh(
-      new THREE.CircleGeometry(FACE_RADIUS + 0.012, 40),
-      new THREE.MeshBasicMaterial({ color: 0x1a120a, transparent: true, opacity: 0.72, depthWrite: false }),
-    );
-    face.position.z = -0.016;
-    this.group.add(face);
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: DIAL_VERT,
+      fragmentShader: DIAL_FRAG,
+      uniforms: {
+        uStability: { value: 0 },
+        uFolding: { value: 0 },
+        uTime: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
 
-    const backingGeo = new THREE.TorusGeometry(0.19, 0.026, 5, 36, ARC);
-    const backing = new THREE.Mesh(
-      backingGeo,
-      new THREE.MeshBasicMaterial({ color: 0x2c2015, transparent: true, opacity: 0.95, depthWrite: false }),
-    );
-    this.group.add(backing);
-
-    const fillGeo = new THREE.TorusGeometry(0.19, 0.013, 5, 36, ARC);
-    this.fillStart = fillGeo.index ? fillGeo.index.count : 0;
-    this.fill = new THREE.Mesh(
-      fillGeo,
-      new THREE.MeshBasicMaterial({ color: 0x58c47c, transparent: true, opacity: 0.95, depthWrite: false }),
-    );
-    this.fill.geometry.setDrawRange(0, 0);
-    this.group.add(this.fill);
-
-    // Three notches mark the 70/85/95% warning bands on the rim.
-    for (const fraction of [0.7, 0.85, 0.95]) {
-      const notch = new THREE.Mesh(
-        new THREE.BoxGeometry(0.02, 0.05, 0.012),
-        new THREE.MeshBasicMaterial({ color: fraction > 0.9 ? 0xff6b4a : 0xf5c518 }),
-      );
-      const angle = fraction * ARC;
-      notch.position.set(Math.cos(angle) * 0.235, Math.sin(angle) * 0.235, -0.006);
-      notch.rotation.z = angle - Math.PI / 2;
-      this.group.add(notch);
-    }
-
-    // Hub: the needle pivots from the centre, like a gauge.
-    const hub = new THREE.Mesh(
-      new THREE.CircleGeometry(0.03, 20),
-      new THREE.MeshBasicMaterial({ color: 0xfdf4e3 }),
-    );
-    hub.position.z = 0.014;
-    this.group.add(hub);
-
-    this.needle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.014, NEEDLE_LENGTH, 0.014),
-      new THREE.MeshBasicMaterial({ color: 0xfdf4e3 }),
-    );
-    this.needle.position.set(0.112, 0, 0.016);
-    this.group.add(this.needle);
+    const dial = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), this.material);
+    this.group.add(dial);
     this.group.visible = false;
-    this.group.rotation.z = -Math.PI * 0.22;
   }
 
-  update(stability: number, folding: boolean): void {
+  update(stability: number, folding: boolean, dt = 1 / 60): void {
+    this.elapsed += dt;
+    this.material.uniforms.uTime.value = this.elapsed;
+
     const s = stability < 0 ? 0 : stability > 1 ? 1 : stability;
-    const quantized = Math.round(s * 100) / 100;
+    const quantized = Math.round(s * 1000) / 1000;
     if (quantized === this.lastStability && folding === this.lastFolding) return;
     this.lastStability = quantized;
     this.lastFolding = folding;
 
-    const visible = Math.max(0.04, Math.min(1, s));
-    this.fill.geometry.setDrawRange(0, Math.floor(this.fillStart * visible));
-    const r = s < 0.7 ? 0.35 + s * 0.4 : s < 0.9 ? 0.9 : 1;
-    const g = s < 0.7 ? 0.76 : s < 0.9 ? 0.72 - (s - 0.7) * 1.6 : 0.25;
-    const b = s < 0.7 ? 0.48 - s * 0.3 : 0.2;
-    this.fill.material.color.setRGB(r, Math.max(0.15, g), Math.max(0.12, b));
-
-    if (folding) {
-      this.fill.material.color.setRGB(1, 0.3, 0.2);
-    }
-
-    const angle = s * ARC;
-    this.needle.position.set(Math.cos(angle) * 0.112, Math.sin(angle) * 0.112, 0.016);
-    this.needle.rotation.z = angle - Math.PI / 2;
+    this.material.uniforms.uStability.value = s;
+    this.material.uniforms.uFolding.value = folding ? 1 : 0;
   }
 }

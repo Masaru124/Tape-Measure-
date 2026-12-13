@@ -15,7 +15,7 @@ function play(seed: number) {
   const run = new Run(seed);
   run.start();
   let steps = 0;
-  while (run.phase !== "cleared" && run.phase !== "dead" && steps < 40_000) {
+  while (run.phase !== "dead" && run.distance < 450 && steps < 40_000) {
     if (run.phase === "idle") run.press();
     if (run.phase === "extending" && run.snapshot().latchable) run.release();
     run.step(STEP);
@@ -36,7 +36,7 @@ for (const seed of [1, 7, 42, 512, 2026]) out("replay", play(seed));
     run.level.ensure(80);
     const platforms = run.level.platforms;
     for (let i = 0; i + 1 < platforms.length; i++) {
-      if (platforms[i].metres >= ZONE_METRES) break;
+      if (platforms[i].metres >= 450) break;
       const solution = solveTable(platforms[i], platforms[i + 1]);
       tables += 1;
       if (!solution.ok) unsolvable += 1;
@@ -140,7 +140,7 @@ out("pressure", {
   const run = new Run(42);
   run.start();
   let steps = 0;
-  while (run.phase !== "cleared" && run.phase !== "dead" && steps < 40_000) {
+  while (run.phase !== "dead" && run.distance < 450 && steps < 40_000) {
     if (run.phase === "idle") run.press();
     if (run.phase === "extending" && run.snapshot().latchable) run.release();
     run.step(STEP);

@@ -35,6 +35,9 @@ import { landingAt } from "./landing.ts";
 import { canX, inCan, inHoney, inLadle, inVent, pathHitsHoney } from "./hazards.ts";
 import { LevelGenerator } from "../gen/generator.ts";
 import type { AnchorKind, ExtraKind, PlatformSpec } from "../gen/types.ts";
+import { pickMissions, updateMissions, type Mission } from "./missions.ts";
+import { createPowerState, grantPower, tickMagnet, consumeSteam, consumeProtect, nutRadius, type PowerState } from "./powerups.ts";
+import { mulberry32 } from "../core/rng.ts";
 
 export type RunPhase =
   | "idle"
@@ -46,8 +49,7 @@ export type RunPhase =
   | "sliding"
   | "falling"
   | "recovering"
-  | "dead"
-  | "cleared";
+  | "dead";
 
 export type RunEventType =
   | "latch"
@@ -58,13 +60,15 @@ export type RunEventType =
   | "fold"
   | "pickup"
   | "death"
-  | "clear"
   | "save"
   | "sponge"
   | "steam"
   | "clang"
   | "rattle"
-  | "squelch";
+  | "squelch"
+  | "boost"
+  | "magnet"
+  | "protect";
 
 export type HazardHit = "safe" | "gap" | "coffee" | "saw";
 
@@ -78,7 +82,7 @@ export interface DeathInfo {
 }
 
 export interface RunResult {
-  cause: DeathInfo["cause"] | "cleared";
+  cause: DeathInfo["cause"];
   detail: string;
   stability: number;
   distance: number;
@@ -87,6 +91,7 @@ export interface RunResult {
   combo: number;
   score: number;
   anchorKind: AnchorKind;
+  missions: Mission[];
 }
 
 export interface RunSnapshot {
@@ -118,11 +123,15 @@ export interface RunSnapshot {
   anchorDistance: number;
   latchable: boolean;
   revivable: boolean;
+  power: PowerState["kind"];
+  magnetT: number;
   death: DeathInfo | null;
 }
 
-const clamp = (value: number, min: number, max: number): number =>
-  value < min ? min : value > max ? max : value;
+export function speedBonusAt(metres: number): number {
+  if (metres <= ZONE_METRES) return 0;
+  return Math.min(0.27, ((metres - ZONE_METRES) / ZONE_METRES) * 0.09);
+}
 
 export class Run {
   readonly seed: number;
@@ -131,6 +140,8 @@ export class Run {
   readonly pressure = new Pressure();
   readonly scoring = new Scoring();
   readonly events: RunEventType[] = [];
+  readonly missions: Mission[];
+  readonly power: PowerState = createPowerState();
 
   started = false;
   phase: RunPhase = "idle";
@@ -159,10 +170,16 @@ export class Run {
   private launchSpeed = 0;
   private recoverT = 0;
   private lastLatchableAt = -10;
+  private ventsPassed = 0;
+  private honeyPassed = 0;
+  private comboTime = 0;
+  private passedVentIndex = -1;
+  private passedHoneyIndex = -1;
 
   constructor(seed = 20261210) {
     this.seed = seed >>> 0;
     this.level = new LevelGenerator(this.seed);
+    this.missions = pickMissions(mulberry32((this.seed ^ 0x9e3779b9) >>> 0));
     this.level.ensure(40);
     this.playerX = this.level.platforms[0].standX;
     this.playerY = PLAYER_Y;
@@ -221,7 +238,7 @@ export class Run {
   }
 
   press(): void {
-    if (!this.started || this.phase === "dead" || this.phase === "cleared") return;
+    if (!this.started || this.phase === "dead") return;
     if (
       this.phase === "flying" ||
       this.phase === "sliding" ||
@@ -265,9 +282,11 @@ export class Run {
   }
 
   step(dt: number): void {
-    if (!this.started || this.phase === "dead" || this.phase === "cleared") return;
+    if (!this.started || this.phase === "dead") return;
 
     this.time += dt;
+    tickMagnet(this.power, dt);
+    if (this.scoring.combo > 0) this.comboTime += dt;
     this.prevPlayerX = this.playerX;
     this.prevPlayerY = this.playerY;
 
@@ -360,7 +379,7 @@ export class Run {
 
   /** Test hook: end the run now so the results screen can be smoke-tested. */
   forceDeath(cause: DeathInfo["cause"] = "coffee"): void {
-    if (this.phase === "dead" || this.phase === "cleared") return;
+    if (this.phase === "dead") return;
     const detail =
       cause === "coffee"
         ? "The blade folded into the coffee spill."
@@ -417,16 +436,19 @@ export class Run {
       anchorDistance: distanceTo(probe, target),
       latchable: inLatchRange(probe, target),
       revivable: this.revivable,
+      power: this.power.kind,
+      magnetT: this.power.magnetT,
       death: this.death ? { ...this.death } : null,
     };
   }
 
   result(): RunResult {
+    updateMissions(this.missions, { distance: this.distance, nuts: this.nuts, hooks: this.scoring.hooks, ventsPassed: this.ventsPassed, honeyPassed: this.honeyPassed, comboTime: this.comboTime });
     const death = this.death;
     const stability = death ? death.stability : this.blade.stability;
     return {
-      cause: death ? death.cause : "cleared",
-      detail: death ? death.detail : "Kitchen cleared.",
+      cause: death ? death.cause : "gap",
+      detail: death ? death.detail : "Run ended.",
       stability,
       distance: Math.round(this.distance),
       nuts: this.nuts,
@@ -434,6 +456,7 @@ export class Run {
       combo: this.scoring.bestCombo,
       score: this.scoring.score,
       anchorKind: this.platform.anchor.kind,
+      missions: this.missions.map((m) => ({ ...m })),
     };
   }
 
@@ -455,7 +478,9 @@ export class Run {
   private launch(): void {
     const next = this.nextPlatform;
     if (!next) return;
-    this.launchSpeed = LAUNCH_BASE + LAUNCH_K * this.blade.length;
+    const boost = consumeSteam(this.power);
+    if (boost > 0) this.emit("boost");
+    this.launchSpeed = LAUNCH_BASE + LAUNCH_K * this.blade.length + speedBonusAt(this.distance) + boost;
     this.vx = this.launchSpeed;
     this.vy = LAUNCH_LIFT;
     this.flightFromX = this.playerX;
@@ -490,7 +515,6 @@ export class Run {
   private onSpongeCaught(): boolean {
     if (
       this.phase === "dead" ||
-      this.phase === "cleared" ||
       this.phase === "falling" ||
       this.phase === "knocked"
     )
@@ -565,11 +589,7 @@ export class Run {
 
   /** Decide the landing: on the table, short of it, or past it. */
   private touchdown(): void {
-    // At the finish line the run is won, whatever the landing would have been.
-    if (this.distance >= ZONE_METRES) {
-      this.land();
-      return;
-    }
+
     const next = this.nextPlatform;
     if (!next) {
       this.land();
@@ -655,7 +675,11 @@ export class Run {
 
   private settle(): void {
     const next = this.nextPlatform;
-    if (next) this.playerX = next.standX;
+    if (next) {
+      if (next.vent && this.passedVentIndex !== next.index) { this.ventsPassed += 1; this.passedVentIndex = next.index; }
+      if (next.honey && this.slideHoney && this.passedHoneyIndex !== next.index) { this.honeyPassed += 1; this.passedHoneyIndex = next.index; }
+      this.playerX = next.standX;
+    }
     this.playerY = PLAYER_Y;
     this.vx = 0;
     this.vy = 0;
@@ -671,18 +695,29 @@ export class Run {
     this.phase = "idle";
     this.updateDistance();
     this.emit("land");
-    if (this.distance >= ZONE_METRES) this.clear();
+
   }
 
   private collectNuts(): void {
+    const radius = nutRadius(this.power);
     const candidates = [this.platform, this.nextPlatform];
     for (const platform of candidates) {
       if (!platform) continue;
+      const kind = platform.power;
+      if (kind !== "none" && !platform.powerTaken) {
+        const pdx = platform.standX + 0.4 - this.playerX;
+        const pdy = 0.75 - this.playerY;
+        if (pdx * pdx + pdy * pdy <= radius * radius) {
+          platform.powerTaken = true;
+          grantPower(this.power, kind);
+          this.emit(kind === "steam" ? "boost" : kind);
+        }
+      }
       for (const nut of platform.nuts) {
         if (nut.taken) continue;
         const dx = nut.x - this.playerX;
         const dy = nut.y - this.playerY;
-        if (dx * dx + dy * dy <= 0.45 * 0.45) {
+        if (dx * dx + dy * dy <= radius * radius) {
           nut.taken = true;
           this.nuts += 1;
           this.emit("pickup");
@@ -712,8 +747,10 @@ export class Run {
       return;
     }
 
+    const savedByProtect = consumeProtect(this.power);
     this.phase = "recovering";
-    this.recoverT = RECOVER_TIME;
+    this.recoverT = savedByProtect ? 0.05 : RECOVER_TIME;
+    if (savedByProtect) this.emit("protect");
     this.scoring.resetCombo();
     this.emit("fold");
   }
@@ -736,18 +773,13 @@ export class Run {
 
   private updateDistance(): void {
     const startX = this.level.platforms[0].standX;
-    this.distance = clamp((this.playerX - startX) * METRES_PER_UNIT, 0, ZONE_METRES);
+    this.distance = Math.max(0, (this.playerX - startX) * METRES_PER_UNIT);
     this.scoring.setDistance(this.distance);
   }
 
-  private clear(): void {
-    this.phase = "cleared";
-    this.updateDistance();
-    this.emit("clear");
-  }
 
   private die(cause: DeathInfo["cause"], detail: string): void {
-    if (this.phase === "dead" || this.phase === "cleared") return;
+    if (this.phase === "dead") return;
     this.phase = "dead";
     this.scoring.resetCombo();
     const target = this.platform.anchor;

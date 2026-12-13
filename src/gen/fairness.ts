@@ -27,13 +27,14 @@ export function latchLength(from: PlatformSpec): number {
 /** Lengths a release can land on: the latch radius plus the assist cone. */
 export const LATCH_WINDOW = LATCH_RADIUS + LATCH_ASSIST;
 
-export function horizontalSpeed(length: number): number {
-  return LAUNCH_BASE + LAUNCH_K * length;
+export function horizontalSpeed(length: number, metres = 0): number {
+  const bonus = metres <= 150 ? 0 : Math.min(0.27, ((metres - 150) / 150) * 0.09);
+  return LAUNCH_BASE + LAUNCH_K * length + bonus;
 }
 
 /** Where the case touches down for a release at this blade length. */
-export function landingX(fromX: number, length: number): number {
-  return fromX + horizontalSpeed(length) * AIR_TIME;
+export function landingX(fromX: number, length: number, metres = 0): number {
+  return fromX + horizontalSpeed(length, metres) * AIR_TIME;
 }
 
 export interface TableSolution {
@@ -53,7 +54,7 @@ export function solveTable(from: PlatformSpec, to: PlatformSpec, step = 0.02): T
   let margin = -Infinity;
   for (let held = base - LATCH_WINDOW; held <= base + LATCH_WINDOW + 1e-9; held += step) {
     if (held < 0.05) continue;
-    const x = landingX(from.standX, held);
+    const x = landingX(from.standX, held, from.metres);
     if (landingAt(x, to) !== "table") continue;
     const room = Math.min(x - to.startX, to.endX - x);
     if (room > margin) {

@@ -33,7 +33,14 @@ export class AudioSynth {
       }
       const master = this.ctx.createGain();
       master.gain.value = this.muted ? 0 : this.masterLevel;
-      master.connect(this.ctx.destination);
+      const limiter = this.ctx.createDynamicsCompressor();
+      limiter.threshold.value = -12;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.2;
+      master.connect(limiter);
+      limiter.connect(this.ctx.destination);
       this.master = master;
 
       const length = Math.floor(this.ctx.sampleRate * 0.4);
@@ -196,11 +203,37 @@ export class AudioSynth {
     this.ping(base * 1.5, 0.08, 0.09);
   }
 
-  clear(): void {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    for (let i = 0; i < notes.length; i++) {
-      this.ping(notes[i], 0.24, 0.11, i * 0.105);
-    }
+  /** Steam boost pickup / launch: short upward hiss-whistle. */
+  boost(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.16);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.12, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    osc.connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.26);
+    this.burst(0.06, 1800, 0.08, 0.12);
+  }
+
+  /** Magnet pickup: soft electric hum. */
+  magnet(): void {
+    this.ping(330, 0.12, 0.16);
+    this.ping(494, 0.1, 0.2, 0.04);
+    this.ping(660, 0.08, 0.24, 0.08);
+  }
+
+  /** Protect pickup: shield chime. */
+  protect(): void {
+    this.ping(784, 0.12, 0.18);
+    this.ping(988, 0.1, 0.22, 0.06);
   }
 
   /** Steam vent burst: a hissing noise swell. */

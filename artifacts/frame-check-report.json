@@ -1,0 +1,323 @@
+{
+  "perfAt": [
+    {
+      "metres": 0,
+      "calls": 43,
+      "triangles": 5706,
+      "p95Ms": 4.5
+    },
+    {
+      "metres": 50,
+      "calls": 44,
+      "triangles": 6148,
+      "p95Ms": 4.5
+    },
+    {
+      "metres": 120,
+      "calls": 43,
+      "triangles": 7166,
+      "p95Ms": 4.5
+    },
+    {
+      "metres": 200,
+      "calls": 43,
+      "triangles": 8298,
+      "p95Ms": 4.5
+    }
+  ],
+  "report": [
+    {
+      "size": "411x813",
+      "viewport": {
+        "w": 411,
+        "h": 813,
+        "aspect": 0.506
+      },
+      "distance": 18.9,
+      "start": {
+        "player": {
+          "left": 0.282,
+          "right": 0.484,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.387,
+          "right": 0.661,
+          "top": 0.106,
+          "bottom": -0.031
+        },
+        "sponge": {
+          "left": -0.802,
+          "right": -0.456,
+          "top": 0.086,
+          "bottom": -0.191
+        },
+        "anchor": {
+          "left": 0.737,
+          "right": 0.831,
+          "top": 0.027,
+          "bottom": -0.019
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      },
+      "later": {
+        "player": {
+          "left": 0.281,
+          "right": 0.482,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.385,
+          "right": 0.659,
+          "top": 0.106,
+          "bottom": -0.03
+        },
+        "sponge": {
+          "left": -0.54,
+          "right": -0.222,
+          "top": 0.086,
+          "bottom": -0.186
+        },
+        "anchor": {
+          "left": 0.776,
+          "right": 0.87,
+          "top": 0.024,
+          "bottom": -0.023
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      }
+    },
+    {
+      "size": "390x844",
+      "viewport": {
+        "w": 390,
+        "h": 844,
+        "aspect": 0.462
+      },
+      "distance": 18.9,
+      "start": {
+        "player": {
+          "left": 0.309,
+          "right": 0.53,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.423,
+          "right": 0.724,
+          "top": 0.106,
+          "bottom": -0.031
+        },
+        "sponge": {
+          "left": -0.861,
+          "right": -0.488,
+          "top": 0.083,
+          "bottom": -0.19
+        },
+        "anchor": {
+          "left": 0.807,
+          "right": 0.91,
+          "top": 0.027,
+          "bottom": -0.02
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      },
+      "later": {
+        "player": {
+          "left": 0.307,
+          "right": 0.527,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.421,
+          "right": 0.72,
+          "top": 0.106,
+          "bottom": -0.03
+        },
+        "sponge": {
+          "left": -0.401,
+          "right": -0.047,
+          "top": 0.101,
+          "bottom": -0.186
+        },
+        "anchor": {
+          "left": 0.849,
+          "right": 0.952,
+          "top": 0.024,
+          "bottom": -0.023
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      }
+    },
+    {
+      "size": "360x640",
+      "viewport": {
+        "w": 360,
+        "h": 640,
+        "aspect": 0.563
+      },
+      "distance": 18.9,
+      "start": {
+        "player": {
+          "left": 0.254,
+          "right": 0.435,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.348,
+          "right": 0.594,
+          "top": 0.106,
+          "bottom": -0.031
+        },
+        "sponge": {
+          "left": -0.706,
+          "right": -0.401,
+          "top": 0.083,
+          "bottom": -0.19
+        },
+        "anchor": {
+          "left": 0.662,
+          "right": 0.747,
+          "top": 0.027,
+          "bottom": -0.019
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      },
+      "later": {
+        "player": {
+          "left": 0.253,
+          "right": 0.433,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.346,
+          "right": 0.592,
+          "top": 0.106,
+          "bottom": -0.03
+        },
+        "sponge": {
+          "left": -0.48,
+          "right": -0.195,
+          "top": 0.087,
+          "bottom": -0.186
+        },
+        "anchor": {
+          "left": 0.697,
+          "right": 0.782,
+          "top": 0.024,
+          "bottom": -0.023
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      }
+    },
+    {
+      "size": "320x568",
+      "viewport": {
+        "w": 320,
+        "h": 568,
+        "aspect": 0.563
+      },
+      "distance": 18.9,
+      "start": {
+        "player": {
+          "left": 0.253,
+          "right": 0.434,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.347,
+          "right": 0.594,
+          "top": 0.106,
+          "bottom": -0.031
+        },
+        "sponge": {
+          "left": -0.7,
+          "right": -0.396,
+          "top": 0.083,
+          "bottom": -0.19
+        },
+        "anchor": {
+          "left": 0.661,
+          "right": 0.746,
+          "top": 0.027,
+          "bottom": -0.02
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      },
+      "later": {
+        "player": {
+          "left": 0.252,
+          "right": 0.432,
+          "top": 0.02,
+          "bottom": -0.068
+        },
+        "gauge": {
+          "left": 0.346,
+          "right": 0.591,
+          "top": 0.106,
+          "bottom": -0.03
+        },
+        "sponge": {
+          "left": -0.484,
+          "right": -0.199,
+          "top": 0.086,
+          "bottom": -0.186
+        },
+        "anchor": {
+          "left": 0.696,
+          "right": 0.781,
+          "top": 0.024,
+          "bottom": -0.023
+        },
+        "ok": {
+          "player": true,
+          "gauge": true,
+          "sponge": true,
+          "anchor": true
+        }
+      }
+    }
+  ],
+  "errors": []
+}

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Blade } from "../sim/blade.ts";
 import { Run } from "../sim/run.ts";
 import { inBufferWindow, inCoyoteRange, inLatchRange } from "../sim/latch.ts";
-import { RECOVER_TIME, STANDOUT, ZONE_METRES } from "../sim/constants.ts";
+import { RECOVER_TIME, STANDOUT } from "../sim/constants.ts";
 import { landingAt } from "../sim/landing.ts";
 import { solveTable } from "../gen/fairness.ts";
 
@@ -195,10 +195,10 @@ test("every table on every seed has a hold length that clears it", () => {
   let tables = 0;
   for (const seed of [1, 7, 42, 512, 2026]) {
     const run = new Run(seed);
-    run.level.ensure(80);
+    run.level.ensure(160);
     const platforms = run.level.platforms;
     for (let i = 0; i + 1 < platforms.length; i++) {
-      if (platforms[i].metres >= ZONE_METRES) break;
+      if (platforms[i].metres >= 450) break;
       tables += 1;
       const solution = solveTable(platforms[i], platforms[i + 1]);
       if (!solution.ok) {

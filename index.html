@@ -64,11 +64,23 @@
         display: block;
         touch-action: none;
       }
+      /* Vignette: gentle framing without muddying the sunlit kitchen. */
+      #app::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1;
+        background:
+          radial-gradient(ellipse 96% 82% at 50% 42%, rgba(0, 0, 0, 0) 56%, rgba(20, 14, 9, 0.28) 100%),
+          linear-gradient(to bottom, rgba(20, 14, 9, 0) 68%, rgba(20, 14, 9, 0.24) 100%);
+      }
 
       /* ---------- HUD ---------- */
       #hud {
         position: absolute;
         inset: 0;
+        z-index: 2;
         pointer-events: none;
         padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0
           max(16px, env(safe-area-inset-left));
@@ -121,6 +133,7 @@
       .readout b {
         display: block;
         font-family: var(--mono);
+        font-variant-numeric: tabular-nums;
         font-size: clamp(30px, 7vw, 46px);
         font-weight: 700;
         letter-spacing: -0.04em;
@@ -138,15 +151,6 @@
         font: inherit;
         letter-spacing: inherit;
         opacity: 1;
-      }
-      .readout .label {
-        display: block;
-        font-size: 10px;
-        font-weight: 600;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        color: rgba(253, 244, 227, 0.6);
-        margin-top: 6px;
       }
       .nuts {
         display: inline-flex;
@@ -179,6 +183,13 @@
       .hud-chips .nuts {
         margin-top: 0;
       }
+      .power, .tier { display: inline-flex; align-items: center; height: 32px; padding: 0 11px; border-radius: 8px; background: rgba(34, 24, 15, 0.72); border: 1px solid rgba(253, 244, 227, 0.2); font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--cream); letter-spacing: 0.02em; }
+      .power:not(:empty) { color: var(--tape-hi); border-color: rgba(245, 197, 24, 0.45); }
+      .power.steam { color: #ffb45c; border-color: rgba(255, 140, 26, 0.75); background: rgba(74, 38, 8, 0.85); box-shadow: 0 0 14px rgba(255, 140, 26, 0.35); }
+      .power.magnet { color: #8fd8ff; border-color: rgba(47, 182, 255, 0.75); background: rgba(8, 40, 62, 0.85); box-shadow: 0 0 14px rgba(47, 182, 255, 0.35); }
+      .power.protect { color: #9dffc9; border-color: rgba(125, 255, 154, 0.75); background: rgba(6, 52, 30, 0.85); box-shadow: 0 0 14px rgba(125, 255, 154, 0.35); }
+      .power:empty { display: none; }
+      .tier { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(253, 244, 227, 0.66); }
       .combo {
         display: inline-flex;
         align-items: center;
@@ -199,8 +210,12 @@
         top: 0;
         left: 0;
         right: 0;
-        height: 3px;
-        background: rgba(253, 244, 227, 0.12);
+        height: 5px;
+        background: repeating-linear-gradient(
+          90deg,
+          rgba(253, 244, 227, 0.22) 0 1px,
+          rgba(34, 24, 15, 0.32) 1px 12px
+        );
       }
       #progress-fill {
         height: 100%;
@@ -285,6 +300,7 @@
       /* ---------- Toast / latch prompt ---------- */
       #toast {
         position: absolute;
+        z-index: 3;
         left: 50%;
         bottom: max(19vh, calc(env(safe-area-inset-bottom) + 92px));
         transform: translate(-50%, 10px);
@@ -324,19 +340,65 @@
         align-items: center;
         justify-content: center;
         justify-content: safe center;
-        gap: 18px;
-        padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+        gap: 16px;
+        padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
         overflow-y: auto;
         overscroll-behavior: contain;
         background: radial-gradient(
           ellipse at 50% 42%,
-          rgba(29, 21, 15, 0.38) 0%,
-          rgba(29, 21, 15, 0.86) 72%,
-          rgba(29, 21, 15, 0.96) 100%
+          rgba(24, 17, 12, 0.28) 0%,
+          rgba(22, 15, 10, 0.68) 68%,
+          rgba(18, 12, 8, 0.86) 100%
         );
         text-align: center;
-        transition: opacity 220ms ease-out;
+        transition: opacity 90ms ease-out;
         z-index: 5;
+      }
+      .title-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        width: min(92vw, 440px);
+        padding: 20px 24px 18px;
+        border-radius: 18px;
+        background: rgba(22, 15, 10, 0.86);
+        border: 1px solid rgba(245, 197, 24, 0.30);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+      }
+      .results-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        width: min(92vw, 440px);
+        padding: 22px 22px 20px;
+        border-radius: 18px;
+        background: rgba(20, 14, 10, 0.95);
+        border: 1px solid rgba(245, 197, 24, 0.34);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
+      }
+      .mission-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        width: 100%;
+        margin: 2px 0 4px;
+      }
+      .mission-pill {
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(253, 244, 227, 0.82);
+        padding: 6px 10px;
+        border-radius: 7px;
+        background: rgba(253, 244, 227, 0.06);
+        border: 1px solid rgba(253, 244, 227, 0.12);
+      }
+      .mission-pill.done {
+        color: var(--tape-hi);
+        border-color: rgba(245, 197, 24, 0.42);
+        background: rgba(245, 197, 24, 0.12);
       }
       .overlay.hidden {
         opacity: 0;
@@ -362,13 +424,13 @@
       }
       h1.title {
         margin: 0;
-        font-size: clamp(44px, 11vw, 104px);
-        line-height: 0.82;
+        font-size: clamp(36px, 9.2vw, 68px);
+        line-height: 0.85;
         font-weight: 800;
-        letter-spacing: -0.055em;
+        letter-spacing: -0.045em;
         text-transform: uppercase;
         color: var(--cream);
-        text-shadow: 0 8px 0 rgba(0, 0, 0, 0.28);
+        text-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
       }
       h1.title span {
         display: block;
@@ -496,9 +558,14 @@
       .choice-row .btn {
         min-width: 146px;
       }
-      #dead-best,
-      #clear-best {
-        margin-top: -6px;
+      #dead-best {
+        margin-top: 8px;
+        opacity: 0.9;
+      }
+      #dead-missions {
+        max-width: 340px;
+        margin-left: auto;
+        margin-right: auto;
       }
       .stat b {
         display: block;
@@ -537,17 +604,6 @@
         letter-spacing: 0.16em;
         text-transform: uppercase;
         color: rgba(253, 244, 227, 0.42);
-      }
-      .cleared h1 {
-        font-size: clamp(38px, 9vw, 74px);
-        margin: 0;
-        line-height: 0.9;
-        text-transform: uppercase;
-        letter-spacing: -0.04em;
-      }
-      .cleared h1 em {
-        color: var(--tape);
-        font-style: normal;
       }
       .footer-note {
         position: absolute;
@@ -625,8 +681,21 @@
       @media (max-height: 480px) and (orientation: landscape) {
         .overlay {
           gap: 6px;
-          padding-top: max(10px, env(safe-area-inset-top));
-          padding-bottom: max(10px, env(safe-area-inset-bottom));
+          padding-top: max(8px, env(safe-area-inset-top));
+          padding-bottom: max(8px, env(safe-area-inset-bottom));
+        }
+        .title-card, .results-card {
+          gap: 6px;
+          padding: 12px 16px;
+        }
+        .mission-list {
+          flex-direction: row;
+          flex-wrap: wrap;
+          justify-content: center;
+        }
+        .mission-pill {
+          font-size: 9px;
+          padding: 3px 7px;
         }
         .zone-label {
           font-size: 9px;
@@ -678,12 +747,13 @@
             <div class="hud-chips">
               <div class="nuts"><i></i><span id="nut-count">0</span></div>
               <div class="combo" id="combo">x1</div>
+              <div class="power" id="power-label"></div>
+              <div class="tier" id="tier-label">tier 1</div>
             </div>
           </div>
           <div class="spacer"></div>
           <div class="readout">
             <b><span id="distance">0</span><small>m</small></b>
-            <span class="label">of 150 m</span>
           </div>
         </div>
       </div>
@@ -691,49 +761,40 @@
       <div id="toast"></div>
 
       <section id="title" class="overlay">
-        <div class="zone-label">Zone 01 &middot; Vertical Slice</div>
-        <h1 class="title"><span>Tape</span><span>Measure</span><em>Snap</em></h1>
-        <p class="sub">
-          Hold to unspool the steel blade. <b>Release</b> to hook a screw and sling
-          yourself across. Hold too long and it buckles into the coffee.
-        </p>
-        <button id="start-btn" class="btn" type="button">Tap &amp; hold to play</button>
-        <div class="tiny">Best <span id="best-distance">0</span> m &middot; <span id="total-nuts">0</span> nuts</div>
+        <div class="title-card">
+          <div class="zone-label">Endless · Kitchen Counter</div>
+          <h1 class="title"><span>Tape</span><span>Measure</span><em>Snap</em></h1>
+          <p class="sub">
+            Hold to unspool the steel blade. <b>Release</b> to hook a screw and sling
+            yourself across. Hold too long and it buckles into the coffee.
+          </p>
+          <button id="start-btn" class="btn" type="button">Tap &amp; hold to play</button>
+          <div class="tiny">Best <span id="best-distance">0</span> m &middot; <span id="total-nuts">0</span> nuts</div>
+        </div>
         <div class="footer-note">No downloads &middot; procedural steel &middot; touch first</div>
       </section>
 
       <section id="dead" class="overlay hidden">
-        <div class="zone-label">Run over</div>
-        <div class="stamp" id="dead-stamp">Coffee</div>
-        <p class="death-line" id="death-line">Folded at 100% stability into the coffee spill.</p>
-        <div class="stat-row">
-          <div class="stat"><b id="dead-distance">0</b><span>metres</span></div>
-          <div class="stat"><b id="dead-nuts">0</b><span>nuts</span></div>
-          <div class="stat"><b id="dead-hooks">0</b><span>hooks</span></div>
-          <div class="stat"><b id="dead-score">0</b><span>score</span></div>
+        <div class="results-card">
+          <div class="zone-label">Run over</div>
+          <div class="stamp" id="dead-stamp">Coffee</div>
+          <p class="death-line" id="death-line">Folded at 100% stability into the coffee spill.</p>
+          <div class="stat-row">
+            <div class="stat"><b id="dead-distance">0</b><span>metres</span></div>
+            <div class="stat"><b id="dead-nuts">0</b><span>nuts</span></div>
+            <div class="stat"><b id="dead-hooks">0</b><span>hooks</span></div>
+            <div class="stat"><b id="dead-score">0</b><span>score</span></div>
+          </div>
+          <div class="tiny" id="dead-best">Best 0 m</div>
+          <div class="mission-list" id="dead-missions"></div>
+          <button id="restart-btn" class="btn" type="button">Run it back</button>
+          <div id="revive-row" class="choice-row hidden">
+            <button id="revive-btn" class="btn ghost revive-opt" type="button">
+              <span class="ad-badge">AD</span> Revive
+            </button>
+            <button id="no-thanks-btn" class="btn ghost" type="button">No thanks</button>
+          </div>
         </div>
-        <div class="tiny" id="dead-best">Best 0 m</div>
-        <button id="restart-btn" class="btn" type="button">Run it back</button>
-        <div id="revive-row" class="choice-row hidden">
-          <button id="revive-btn" class="btn ghost revive-opt" type="button">
-            <span class="ad-badge">AD</span> Revive
-          </button>
-          <button id="no-thanks-btn" class="btn ghost" type="button">No thanks</button>
-        </div>
-      </section>
-
-      <section id="clear" class="overlay hidden cleared">
-        <div class="zone-label">Zone cleared</div>
-        <h1>Kitchen<br /><em>Cleared</em></h1>
-        <p class="sub">150 metres of counter, one honest steel blade.</p>
-        <div class="stat-row">
-          <div class="stat"><b id="clear-distance">150</b><span>metres</span></div>
-          <div class="stat"><b id="clear-nuts">0</b><span>nuts</span></div>
-          <div class="stat"><b id="clear-hooks">0</b><span>hooks</span></div>
-          <div class="stat"><b id="clear-score">0</b><span>score</span></div>
-        </div>
-        <div class="tiny" id="clear-best">Best 0 m</div>
-        <button id="again-btn" class="btn" type="button">Run it back</button>
       </section>
     </div>
     <script type="module" src="/src/main.ts"></script>

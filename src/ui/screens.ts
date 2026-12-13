@@ -15,10 +15,8 @@ export class Screens {
   readonly hud = el("hud");
   private readonly title = el("title");
   private readonly dead = el("dead");
-  private readonly clear = el("clear");
   private readonly start = el<HTMLButtonElement>("start-btn");
   private readonly restart = el<HTMLButtonElement>("restart-btn");
-  private readonly again = el<HTMLButtonElement>("again-btn");
   private readonly revive = el<HTMLButtonElement>("revive-btn");
   private readonly noThanks = el<HTMLButtonElement>("no-thanks-btn");
   private readonly reviveRow = el("revive-row");
@@ -29,11 +27,7 @@ export class Screens {
   private readonly deadHooks = el("dead-hooks");
   private readonly deadScore = el("dead-score");
   private readonly deadBest = el("dead-best");
-  private readonly clearDistance = el("clear-distance");
-  private readonly clearNuts = el("clear-nuts");
-  private readonly clearHooks = el("clear-hooks");
-  private readonly clearScore = el("clear-score");
-  private readonly clearBest = el("clear-best");
+  private readonly deadMissions = document.getElementById("dead-missions");
   private readonly best = el("best-distance");
   private readonly totalNuts = el("total-nuts");
   private readonly toast = el("toast");
@@ -55,10 +49,6 @@ export class Screens {
     this.restart.addEventListener("click", callback);
   }
 
-  onAgain(callback: () => void): void {
-    this.again.addEventListener("click", callback);
-  }
-
   onRevive(callback: () => void): void {
     this.revive.addEventListener("click", callback);
   }
@@ -71,7 +61,6 @@ export class Screens {
   showTitle(): void {
     this.title.classList.remove("hidden");
     this.dead.classList.add("hidden");
-    this.clear.classList.add("hidden");
     this.hud.classList.remove("on");
     this.reviveRow.classList.add("hidden");
   }
@@ -79,7 +68,6 @@ export class Screens {
   showRun(): void {
     this.title.classList.add("hidden");
     this.dead.classList.add("hidden");
-    this.clear.classList.add("hidden");
     this.reviveRow.classList.add("hidden");
     this.hud.classList.add("on");
   }
@@ -92,29 +80,23 @@ export class Screens {
     this.deadHooks.textContent = String(result.hooks);
     this.deadScore.textContent = String(result.score);
     this.deadBest.textContent = `Best ${Math.round(best)} m`;
+    if (this.deadMissions) {
+      this.deadMissions.innerHTML = "";
+      for (const m of result.missions) {
+        const pill = document.createElement("div");
+        pill.className = `mission-pill${m.done ? " done" : ""}`;
+        pill.textContent = `${m.done ? "✓" : "•"} ${m.label} (${m.progress}/${m.target})`;
+        this.deadMissions.appendChild(pill);
+      }
+    }
     this.reviveRow.classList.toggle("hidden", !revivable);
     this.dead.classList.remove("hidden");
     this.title.classList.add("hidden");
-    this.clear.classList.add("hidden");
     this.hud.classList.remove("on");
-  }
-
-  showClear(result: RunResult, best: number): void {
-    this.clearDistance.textContent = String(result.distance);
-    this.clearNuts.textContent = String(result.nuts);
-    this.clearHooks.textContent = String(result.hooks);
-    this.clearScore.textContent = String(result.score);
-    this.clearBest.textContent = `Best ${Math.round(best)} m`;
-    this.clear.classList.remove("hidden");
-    this.title.classList.add("hidden");
-    this.dead.classList.add("hidden");
-    this.hud.classList.remove("on");
-    this.reviveRow.classList.add("hidden");
   }
 
   hideResults(): void {
     this.dead.classList.add("hidden");
-    this.clear.classList.add("hidden");
     this.reviveRow.classList.add("hidden");
   }
 
@@ -125,7 +107,6 @@ export class Screens {
   setAdBusy(busy: boolean): void {
     this.revive.disabled = busy;
     this.restart.disabled = busy;
-    this.again.disabled = busy;
     this.revive.innerHTML = busy ? "Waiting for ad…" : '<span class="ad-badge">AD</span> Revive';
   }
 

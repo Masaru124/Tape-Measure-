@@ -17,6 +17,18 @@ page.on("pageerror", (e) => errors.push(String(e)));
 const inside = (b) => b.left > -1 && b.right < 1 && b.top < 1 && b.bottom > -1;
 const report = [];
 
+// Load once to measure draw calls at the requested distances.
+await page.goto("http://127.0.0.1:5173/?test=1", { waitUntil: "load" });
+await page.waitForFunction(() => window.__TMS_READY === true, null, { timeout: 60000 });
+await page.waitForTimeout(1500);
+await page.evaluate(() => window.__tms.start());
+await page.waitForTimeout(1200);
+const perfRows = [];
+for (const metres of [0, 50, 120, 200]) {
+  // perfAt renders a frame at that platform and returns draw-call stats.
+  perfRows.push({ metres, ...(await page.evaluate((m) => window.__tms.perfAt(m), metres)) });
+}
+
 for (const [width, height] of [
   [411, 813],
   [390, 844],
@@ -73,6 +85,6 @@ for (const [width, height] of [
 }
 
 await client.send("Emulation.clearDeviceMetricsOverride");
-console.log(JSON.stringify({ report, errors }, null, 2));
+console.log(JSON.stringify({ perfAt: perfRows, report, errors }, null, 2));
 await page.close();
 await browser.close();

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { verifySeed } from "../gen/solvable.ts";
 import { Run } from "../sim/run.ts";
+import { solveTable } from "../gen/fairness.ts";
 import { CHUNK_TEMPLATES } from "../gen/chunks.ts";
 import { inRestWindow, roomAt, roomsCrossed } from "../gen/rooms.ts";
 
@@ -36,20 +37,28 @@ test("all fourteen Kitchen templates are reachable at high distance", () => {
   assert.ok(extras.every((template) => template.minMetres > 0), "new obstacles are gated");
 });
 
-test("ideal bot clears the Kitchen on fixed seeds", { timeout: 60_000 }, () => {
+test("ideal bot runs endless on fixed seeds", { timeout: 60_000 }, () => {
   for (const seed of [1, 7, 42, 512, 2026]) {
     const run = new Run(seed);
     run.start();
     let steps = 0;
-    while (run.phase !== "cleared" && run.phase !== "dead" && steps < 30_000) {
+    while (run.phase !== "dead" && run.distance < 450 && steps < 90_000) {
       if (run.phase === "idle") run.press();
-      if (run.phase === "extending" && run.snapshot().latchable) run.release();
+        run.level.ensure(run.playerX + 160);
+      if (run.phase === "extending") {
+        const from = run.level.platforms[run.currentIndex];
+        const to = run.level.platforms[run.currentIndex + 1];
+        if (to) {
+          const sol = solveTable(from, to);
+          if (sol.ok && sol.length !== null && run.blade.length >= sol.length - 0.02) run.release();
+        } else if (run.snapshot().latchable) run.release();
+      }
       run.step(STEP);
       steps += 1;
     }
-    assert.equal(run.phase, "cleared", `seed ${seed} ended at ${run.distance.toFixed(1)} m: ${run.death?.detail ?? ""}`);
-    assert.ok(run.distance >= 150);
-    assert.ok(run.scoring.hooks >= 5);
+    assert.notEqual(run.phase, "dead", `seed ${seed} ended at ${run.distance.toFixed(1)} m: ${run.death?.detail ?? ""}`);
+    assert.ok(run.distance >= 450, `seed ${seed} only reached ${run.distance.toFixed(1)} m`);
+    assert.ok(run.scoring.hooks >= 15);
   }
 });
 

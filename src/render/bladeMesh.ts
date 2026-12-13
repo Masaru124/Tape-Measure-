@@ -108,33 +108,40 @@ export class BladeMesh {
     const material = new THREE.MeshStandardMaterial({
       map: texture,
       color: 0xffffff,
-      metalness: 0.45,
-      roughness: 0.3,
+      metalness: 0.48,
+      roughness: 0.28,
       emissive: 0x1c1403,
-      emissiveIntensity: 0.35,
-      envMapIntensity: 1.15,
+      emissiveIntensity: 0.25,
+      envMapIntensity: 1.25,
       side: THREE.DoubleSide,
     });
 
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = false;
+    this.mesh.castShadow = true;
     this.mesh.receiveShadow = false;
 
-    // Steel end hook: a vertical plate with a forward lip, merged to one call.
-    this.hookPlate = new THREE.BoxGeometry(0.016, 0.132, 0.138);
-    this.hookLip = new THREE.BoxGeometry(0.062, 0.018, 0.138);
+    // Steel end hook: vertical plate, bent latch claw, and twin rivets, merged to one call.
+    this.hookPlate = new THREE.BoxGeometry(0.018, 0.145, 0.145);
+    this.hookLip = new THREE.BoxGeometry(0.068, 0.020, 0.145);
     this.hookMaterial = new THREE.MeshStandardMaterial({
-      color: 0xb9c2ca,
-      metalness: 0.9,
-      roughness: 0.26,
+      color: 0xd0d6dc,
+      metalness: 0.92,
+      roughness: 0.22,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
     });
-    const plateGeometry = this.hookPlate.clone().translate(0.02, 0, 0);
-    const lipGeometry = this.hookLip.clone().translate(0.055, -0.062, 0);
-    const merged = mergeStatic([plateGeometry, lipGeometry]);
+    const plateGeometry = this.hookPlate.clone().translate(0.018, 0, 0);
+    const lipGeometry = this.hookLip.clone().translate(0.056, -0.066, 0);
+    const rivetA = new THREE.CylinderGeometry(0.012, 0.012, 0.028, 10).rotateX(Math.PI / 2).translate(0.008, 0.036, 0);
+    const rivetB = new THREE.CylinderGeometry(0.012, 0.012, 0.028, 10).rotateX(Math.PI / 2).translate(0.008, -0.022, 0);
+    const merged = mergeStatic([plateGeometry, lipGeometry, rivetA, rivetB]);
     plateGeometry.dispose();
     lipGeometry.dispose();
+    rivetA.dispose();
+    rivetB.dispose();
     const hookMesh = new THREE.Mesh(merged ?? plateGeometry, this.hookMaterial);
+    hookMesh.castShadow = true;
     this.hook.add(hookMesh);
     this.hook.frustumCulled = false;
 
@@ -147,6 +154,13 @@ export class BladeMesh {
     const visible = solver.extended;
     this.group.visible = visible;
     if (!visible) return;
+
+    // Stress shimmer: warn the player directly on the steel before the fold.
+    const stress = Math.max(0, (solver.stability - 0.72) / 0.28);
+    this.mesh.material.emissive.setRGB(0.11 + stress * 0.75, 0.08 + stress * 0.18, 0.01);
+    this.mesh.material.emissiveIntensity = 0.22 + stress * 1.15;
+    this.hookMaterial.emissive.setHex(stress > 0.35 ? 0xff7a1a : 0x000000);
+    this.hookMaterial.emissiveIntensity = stress > 0.35 ? stress * 0.9 : 0;
 
     const xs = solver.getCurveX();
     const ys = solver.getCurveY();

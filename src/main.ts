@@ -2,14 +2,17 @@ import * as THREE from "three";
 import { FIXED_STEP, FixedStepLoop } from "./core/loop.ts";
 import { hashSeed } from "./core/rng.ts";
 import { MOUTH_X, MOUTH_Y, PLAYER_Y, ZONE_METRES } from "./sim/constants.ts";
+import { inLatchRange } from "./sim/latch.ts";
 import { Run, type DeathInfo } from "./sim/run.ts";
 import { roomAt } from "./gen/rooms.ts";
 import { BladeMesh } from "./render/bladeMesh.ts";
 import { createRulerTexture } from "./render/rulerTexture.ts";
 import { Kitchen, createTapeCase, type TapeCase } from "./render/environment.ts";
+import { BrightBloom } from "./render/bloom.ts";
+import { loadKit } from "./render/assets.ts";
 import { StabilityArc } from "./render/stabilityArc.ts";
 import { Sponge } from "./render/sponge.ts";
-import { createBackdrop, type Backdrop, type TierWeights } from "./render/backdrop.ts";
+import { VfxPool } from "./render/vfx.ts";
 import { AudioSynth } from "./audio/synth.ts";
 import { YouTubePlatform } from "./platform/youtube.ts";
 import { Ads } from "./platform/ads.ts";
@@ -17,10 +20,9 @@ import { SaveStore } from "./platform/save.ts";
 import { Screens } from "./ui/screens.ts";
 import { Hud } from "./ui/hud.ts";
 
-type GameState = "title" | "run" | "dead" | "cleared";
+type GameState = "title" | "run" | "dead";
 
 const MAX_DELTA = 0.05;
-const CALM: TierWeights = [1, 0, 0];
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -37,6 +39,7 @@ class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly bloom: BrightBloom;
   private readonly timer = new THREE.Timer();
   private readonly kitchen: Kitchen;
   private readonly blade: BladeMesh;
@@ -44,7 +47,7 @@ class Game {
   private readonly shadow: THREE.Mesh;
   private readonly arc = new StabilityArc();
   private readonly sponge = new Sponge();
-  private readonly backdrop: Backdrop;
+  private readonly vfx: VfxPool;
   private readonly audio = new AudioSynth();
   private readonly yt = new YouTubePlatform();
   private readonly ads: Ads;
@@ -88,14 +91,23 @@ class Game {
     this.renderer.setPixelRatio(pixelRatioCap());
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.06;
+    const gl = this.renderer.getContext();
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    const glName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+    const isSoftware = /swiftshader|llvmpipe|softwarerasterizer|basic render/i.test(glName);
+    this.renderer.shadowMap.enabled = !isSoftware;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 90);
+    // Threshold > 1.0 preserves crisp edges on daylight surfaces while blooming HDR accents.
+    this.bloom = new BrightBloom(this.renderer, 0.34, 1.06);
+    this.bloom.setSize(window.innerWidth * this.renderer.getPixelRatio(), window.innerHeight * this.renderer.getPixelRatio());
     this.ads = new Ads(this.yt);
     this.save = new SaveStore(this.yt);
     this.run = new Run(this.seedFor(0));
     this.kitchen = new Kitchen(this.scene, this.renderer);
-    this.backdrop = createBackdrop(this.scene);
+    this.vfx = new VfxPool(this.scene);
     this.blade = new BladeMesh(this.run.blade, createRulerTexture());
     this.player = createTapeCase();
     this.shadow = this.kitchen.createShadow();
@@ -124,6 +136,12 @@ class Game {
     window.addEventListener("resize", this.onResize);
     document.addEventListener("visibilitychange", this.onVisibility);
     this.renderer.setAnimationLoop(this.frame);
+
+    // Authored assets stream in after the first frame; the procedural room
+    // stays playable until they land, so a slow network cannot block the game.
+    void loadKit()
+      .then((kit) => this.kitchen.applyKit(kit))
+      .catch((error) => console.warn("assets unavailable, using procedural kitchen", error));
   }
 
   private el<T extends HTMLElement>(id: string): T {
@@ -142,7 +160,6 @@ class Game {
   private bindScreens(): void {
     this.screens.onStart(() => this.startFromTitle());
     this.screens.onRestart(() => void this.restartRun());
-    this.screens.onAgain(() => this.beginRun());
     this.screens.onRevive(() => void this.reviveRun());
   }
 
@@ -181,9 +198,8 @@ class Game {
     if (event.code === "Space") {
       event.preventDefault();
       if (!event.repeat) this.pressInput();
-    } else if (event.code === "KeyR" && (this.state === "dead" || this.state === "cleared")) {
-      if (this.state === "dead") void this.restartRun();
-      else this.beginRun();
+    } else if (event.code === "KeyR" && this.state === "dead") {
+      void this.restartRun();
     }
   };
 
@@ -203,6 +219,7 @@ class Game {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(pixelRatioCap());
     this.renderer.setSize(w, h, false);
+    this.bloom.setSize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio());
   };
 
   private pause(): void {
@@ -239,7 +256,14 @@ class Game {
   }
 
   private releaseInput(): void {
-    if (this.state === "run") this.run.release();
+    if (this.state !== "run") return;
+    const wasExtending = this.run.phase === "extending";
+    const heldLen = this.run.blade.length;
+    this.run.release();
+    if (wasExtending && this.run.phase === "retracting") {
+      if (heldLen < 0.35) this.screens.flash("Hold longer to extend", "");
+      else if (heldLen > 0.6) this.screens.flash("Missed hook — release on target", "");
+    }
   }
 
   private startFromTitle(): void {
@@ -254,6 +278,7 @@ class Game {
     this.run = new Run(this.seedFor(this.runs));
     this.run.level.ensure(this.run.playerX + 40);
     this.kitchen.clear();
+    this.vfx.clear();
     this.builtCount = 0;
     this.addLevelPlatforms();
     this.state = "run";
@@ -340,10 +365,9 @@ class Game {
         this.run.step(FIXED_STEP);
         if (this.run.blade.lastDelta > 0) this.audio.ratchet(this.run.blade.lastDelta);
         this.consumeEvents();
-        if (this.run.phase === "dead" || this.run.phase === "cleared") break;
+        if (this.run.phase === "dead") break;
       }
       if (this.state === "run" && this.run.phase === "dead") this.onDeath();
-      else if (this.state === "run" && this.run.phase === "cleared") this.onClear();
     }
     if (this.state !== "run" && this.deathDelay > 0) {
       this.deathDelay -= dt;
@@ -353,10 +377,28 @@ class Game {
     this.ensureWorld();
     this.syncVisuals(dt, this.loop.alpha);
     this.updateRoom();
+    this.kitchen.setFocus(this.run.playerX);
+    const targetAnchor = this.run.platform.anchor;
+    const isLatchable =
+      this.state === "run" &&
+      this.run.phase === "extending" &&
+      inLatchRange(
+        {
+          tipX: this.run.tipWorldX,
+          tipY: this.run.tipWorldY,
+          tipAngle: this.run.blade.tipAngle,
+          speed: this.run.blade.speed,
+        },
+        targetAnchor,
+      );
+    this.kitchen.setAnchorTarget(targetAnchor.x, targetAnchor.y, isLatchable);
     this.kitchen.update(dt, this.clock, this.run.time);
-    this.backdrop.update(this.run.playerX, CALM, dt);
+    this.vfx.update(dt);
     this.updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.bloom.render(this.scene, this.camera);
+    // Keep the glow only while frames are cheap; a software renderer or a
+    // slow phone falls back to a direct draw instead of dropping frames.
+    if (this.bloom.isEnabled && this.frameSampleCount >= 120 && this.p95Frame() > 24) this.bloom.disable();
     this.sampleFrame(performance.now() - workStart);
 
     if (!this.firstFrame) {
@@ -377,23 +419,12 @@ class Game {
     void this.bankRun();
   }
 
-  private onClear(): void {
-    if (this.state !== "run") return;
-    this.state = "cleared";
-    this.deathDelay = 0.45;
-    this.resultsShown = false;
-    this.pointerId = null;
-    void this.bankRun();
-  }
-
   private showOutcome(): void {
     if (this.resultsShown) return;
     this.resultsShown = true;
     const best = Math.max(this.save.data.best, this.run.distance);
     if (this.state === "dead") {
-      this.screens.showResults(this.run.result(), best, this.run.revivable);
-    } else if (this.state === "cleared") {
-      this.screens.showClear(this.run.result(), best);
+      this.screens.showResults(this.run.result(), best, this.run.revivable && this.yt.inPlayables);
     }
   }
 
@@ -403,6 +434,7 @@ class Game {
       switch (events[i]) {
         case "latch":
           this.audio.latch();
+          this.vfx.trigger("latch", this.run.platform.anchor.x, this.run.platform.anchor.y, 0.34);
           this.hitStop = 0.035;
           this.trauma = Math.max(this.trauma, 0.62);
           this.squash = -0.28;
@@ -410,6 +442,7 @@ class Game {
           break;
         case "launch":
           this.audio.snap();
+          this.vfx.trigger("launch", this.run.playerX, this.run.playerY);
           this.trauma = Math.max(this.trauma, 0.32);
           break;
         case "snap":
@@ -421,34 +454,49 @@ class Game {
           break;
         case "land":
           this.audio.landing();
+          this.vfx.trigger("land", this.run.playerX, 0.04);
           this.trauma = Math.max(this.trauma, 0.28);
           this.squash = 0.28;
           this.squashVelocity = 0;
           break;
         case "fold":
           this.audio.fold();
+          this.vfx.trigger("fold", this.run.tipWorldX, this.run.tipWorldY);
           this.trauma = 1;
           this.hitStop = Math.max(this.hitStop, 0.05);
           break;
         case "pickup":
           this.audio.pickup();
+          this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
           break;
         case "save":
           this.audio.save();
+          this.vfx.trigger("save", this.run.playerX, this.run.playerY);
           this.trauma = Math.max(this.trauma, 0.7);
           this.hitStop = Math.max(this.hitStop, 0.04);
           this.screens.flash("Saved — combo lost", "good");
           break;
         case "death":
           this.audio.fail();
+          this.vfx.trigger("death", this.run.playerX, Math.max(0.1, this.run.playerY));
           break;
-        case "clear":
-          this.audio.clear();
+        case "boost":
+          this.audio.boost();
+          this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
+          break;
+        case "magnet":
+          this.audio.magnet();
+          this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
+          break;
+        case "protect":
+          this.audio.protect();
+          this.vfx.trigger("save", this.run.playerX, this.run.playerY);
           break;
         case "sponge":
           break;
         case "steam":
           this.audio.steam();
+          this.vfx.trigger("steam", this.run.playerX, this.run.playerY);
           this.trauma = Math.max(this.trauma, 0.55);
           break;
         case "clang":
@@ -484,6 +532,8 @@ class Game {
   private updateRoom(): void {
     const room = roomAt(this.run.distance);
     this.kitchen.setRoom(room.id);
+    const tier = Math.max(1, Math.floor(this.run.distance / 150) + 1);
+    this.kitchen.setTierBlock(Math.floor(this.run.distance / 50), tier);
     const label = room.label;
     if (label === this.roomLabel) return;
     this.roomLabel = label;
@@ -516,11 +566,11 @@ class Game {
     const portrait = this.camera.aspect < 1.05;
     const x = this.run.playerX;
     this.camera.position.set(
-      x - (portrait ? 1.75 : 0.95),
-      portrait ? 2.05 : 1.78,
-      portrait ? 6.8 : 5.0,
+      x - (portrait ? 1.1 : 0.7),
+      portrait ? 1.75 : 1.6,
+      portrait ? 6.6 : 5.2,
     );
-    this.camera.lookAt(x - (portrait ? 0.9 : -0.95), portrait ? 0.34 : 0.3, 0);
+    this.camera.lookAt(x + (portrait ? 0.2 : 0.35), portrait ? 0.28 : 0.26, 0);
   }
 
   private syncVisuals(dt: number, alpha: number): void {
@@ -557,20 +607,21 @@ class Game {
 
     this.blade.group.position.set(x + MOUTH_X, y + MOUTH_Y, 0.03);
     this.blade.update(run.blade);
+    this.player.reel.rotation.z = -run.blade.length * 7.5;
 
     const arcVisible = this.state === "run" || this.state === "dead";
     this.arc.group.visible = arcVisible;
-    this.arc.group.position.set(x + 0.3, y + 0.33, 0.12);
-    this.arc.update(run.blade.stability, run.blade.foldT > 0 && run.blade.foldT < 1);
+    this.arc.group.position.set(x + 0.36, y + 0.74, 0.12);
+    this.arc.group.scale.setScalar(0.84);
+    this.arc.update(run.blade.stability, run.blade.foldT > 0 && run.blade.foldT < 1, dt);
 
     this.sponge.update(run.pressure.x, this.state === "run", dt, run.distance);
-    this.hud.update(run.distance, run.nuts, run.scoring.combo, ZONE_METRES);
+    this.hud.update(run.distance, run.nuts, run.scoring.combo, ZONE_METRES, run.power.kind, run.power.magnetT);
   }
 
   private updateCamera(dt: number): void {
     const portrait = this.camera.aspect < 1.05;
     const run = this.run;
-    const inFlight = this.state === "run" && run.phase === "flying";
     let cx: number;
     let cy: number;
     let cz: number;
@@ -578,17 +629,18 @@ class Game {
     let ly: number;
 
     if (this.state === "title") {
-      cx = run.playerX - 2.2 + Math.sin(this.clock * 0.22) * 0.5;
-      cy = portrait ? 2.45 : 1.95;
-      cz = portrait ? 8.5 : 6.0;
-      lx = run.playerX + 1.15;
-      ly = 0.34;
+      cx = run.playerX - 0.85 + Math.sin(this.clock * 0.25) * 0.35;
+      cy = portrait ? 1.55 : 1.38;
+      cz = portrait ? 5.8 : 4.7;
+      lx = run.playerX + 0.55;
+      ly = 0.26;
     } else {
-      cx = run.playerX - (portrait ? 1.75 : 0.95);
-      cy = portrait ? 2.05 : 1.78;
-      cz = portrait ? 6.8 : 5.0;
-      lx = run.playerX - (portrait ? 0.9 : -0.95);
-      ly = portrait ? 0.34 : 0.3;
+      const fallOffset = run.phase === "falling" ? Math.max(-0.55, run.playerY * 0.45) : 0;
+      cx = run.playerX - (portrait ? 1.1 : 0.7);
+      cy = (portrait ? 1.72 : 1.56) + fallOffset * 0.4;
+      cz = portrait ? 6.5 : 5.2;
+      lx = run.playerX + (portrait ? 0.2 : 0.35);
+      ly = (portrait ? 0.28 : 0.26) + fallOffset;
     }
 
     const k = 1 - Math.exp(-5.2 * dt);
@@ -596,7 +648,7 @@ class Game {
     this.camera.position.y += (cy - this.camera.position.y) * k;
     this.camera.position.z += (cz - this.camera.position.z) * k;
 
-    const targetFov = (portrait ? 66 : 43) + (inFlight ? 2.4 : 0);
+    const targetFov = portrait ? 44 : 38;
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-4 * dt));
       this.camera.updateProjectionMatrix();
@@ -642,6 +694,36 @@ class Game {
       perf: (): { calls: number; triangles: number; p95Ms: number } => this.readPerf(),
       perfAt: (metres: number): { calls: number; triangles: number; p95Ms: number } => this.perfAt(metres),
       pixelRatio: (): number => this.renderer.getPixelRatio(),
+      // Test-only: stop and restart the frame loop so a shot cannot drift.
+      freeze: (): void => this.renderer.setAnimationLoop(null),
+      thaw: (): void => this.renderer.setAnimationLoop(this.frame),
+      // Test-only: stand the casing at a platform near `metres` and render it.
+      warp: (metres: number): { metres: number; index: number } => {
+        this.ensureRunning();
+        let best = this.run.level.platforms[0];
+        for (const p of this.run.level.platforms) {
+          if (Math.abs(p.metres - metres) < Math.abs(best.metres - metres)) best = p;
+        }
+        this.run.level.ensure(best.endX + 45);
+        this.addLevelPlatforms();
+        this.state = "run";
+        this.deathDelay = -1;
+        this.resultsShown = false;
+        this.screens.showRun();
+        this.run.start();
+        this.run.currentIndex = best.index;
+        this.run.playerX = best.standX;
+        this.run.playerY = PLAYER_Y;
+        this.run.prevPlayerX = best.standX;
+        this.run.prevPlayerY = PLAYER_Y;
+        this.run.power.kind = "none";
+        this.run.power.magnetT = 0;
+        this.updateRoom();
+        this.syncVisuals(1 / 60, 1);
+        this.snapCamera();
+        this.bloom.render(this.scene, this.camera);
+        return { metres: best.metres, index: best.index };
+      },
       bounds: (): Record<string, { left: number; right: number; top: number; bottom: number }> => ({
         player: this.screenBounds(this.player.group),
         gauge: this.screenBounds(this.arc.group),
@@ -710,7 +792,7 @@ class Game {
 
   private readPerf(): { calls: number; triangles: number; p95Ms: number } {
     return {
-      calls: this.renderer.info.render.calls,
+      calls: this.bloom.calls,
       triangles: this.renderer.info.render.triangles,
       p95Ms: Math.round(this.p95Frame() * 100) / 100,
     };
@@ -727,11 +809,11 @@ class Game {
     this.addLevelPlatforms();
     const portrait = this.camera.aspect < 1.05;
     this.camera.position.set(
-      best.standX - (portrait ? 1.75 : 0.95),
-      portrait ? 2.05 : 1.78,
-      portrait ? 6.8 : 5.0,
+      best.standX - (portrait ? 1.7 : 0.95),
+      portrait ? 1.75 : 1.6,
+      portrait ? 6.6 : 5.2,
     );
-    this.camera.lookAt(best.standX - (portrait ? 0.9 : -0.95), portrait ? 0.34 : 0.3, 0);
+    this.camera.lookAt(best.standX + (portrait ? 0.2 : 0.35), portrait ? 0.28 : 0.26, 0);
 
     // Keep the hero meshes in frame: a real run always pays for them.
     const savedX = this.player.group.position.x;
@@ -742,12 +824,12 @@ class Game {
     const savedSpongeVisible = this.sponge.group.visible;
     this.player.group.position.x = best.standX;
     this.blade.group.position.set(best.standX + MOUTH_X, PLAYER_Y + MOUTH_Y, 0.03);
-    this.arc.group.position.set(best.standX + 0.3, PLAYER_Y + 0.33, 0.12);
+    this.arc.group.position.set(best.standX + 0.36, PLAYER_Y + 0.74, 0.12);
     this.shadow.position.set(best.standX, 0.012, 0.06);
     this.sponge.group.visible = true;
     this.sponge.group.position.x = best.standX - 2.2;
 
-    this.renderer.render(this.scene, this.camera);
+    this.bloom.render(this.scene, this.camera);
     const perf = this.readPerf();
 
     this.player.group.position.x = savedX;
@@ -761,7 +843,7 @@ class Game {
   }
 
   private pixelStats(): { variance: number; distinct: number; nonBlank: boolean } {
-    this.renderer.render(this.scene, this.camera);
+    this.bloom.render(this.scene, this.camera);
     const gl = this.renderer.getContext();
     const w = gl.drawingBufferWidth;
     const h = gl.drawingBufferHeight;

@@ -11,7 +11,7 @@
  *  - interstitial is requested only at a results-to-next-run transition
  *  - responsive title/results at 32:9 and 9:32
  *  - zero external requests, zero console/page errors
- *  - total gzip < 400 KB and every file < 512 KiB
+ *  - initial bundle < 15 MiB, every file < 30 MiB, under 8000 files
  */
 import { createRequire } from "node:module";
 import { execSync, spawn, spawnSync } from "node:child_process";
@@ -22,8 +22,14 @@ import path from "node:path";
 const ROOT = process.cwd();
 const BASE = "http://127.0.0.1:4173";
 const ARTIFACTS = path.join(ROOT, "artifacts");
-const GZIP_LIMIT = 400 * 1024;
-const FILE_LIMIT = 512 * 1024;
+// YouTube Playables limits (Stability and performance requirements).
+// MUST: initial bundle < 30 MiB, every file < 30 MiB, at most 8000 files.
+// SHOULD: initial bundle < 15 MiB, files < 512 KiB, save data < 3 MiB.
+const BUNDLE_MUST = 30 * 1024 * 1024;
+const BUNDLE_SHOULD = 15 * 1024 * 1024;
+const FILE_MUST = 30 * 1024 * 1024;
+const FILE_SHOULD = 512 * 1024;
+const FILE_COUNT_MAX = 8000;
 
 mkdirSync(ARTIFACTS, { recursive: true });
 
@@ -443,8 +449,9 @@ try {
   result.bundle = bundle;
   check("production bundle exists", Boolean(bundle));
   if (bundle) {
-    check("total gzip under 400 KB", bundle.totalGzip <= GZIP_LIMIT, `${(bundle.totalGzip / 1024).toFixed(1)} KB gzip (${(bundle.jsGzip / 1024).toFixed(1)} KB JS)`);
-    check("every file under 512 KiB", bundle.maxRaw <= FILE_LIMIT, `largest ${bundle.maxFile} ${(bundle.maxRaw / 1024).toFixed(1)} KiB`);
+    check("initial bundle under 15 MiB", bundle.totalGzip <= BUNDLE_SHOULD, `${(bundle.totalGzip / 1024).toFixed(1)} KB gzip (${(bundle.jsGzip / 1024).toFixed(1)} KB JS), must limit ${(BUNDLE_MUST / 1024 / 1024).toFixed(0)} MiB`);
+    check("every file under 30 MiB", bundle.maxRaw <= FILE_MUST, `largest ${bundle.maxFile} ${(bundle.maxRaw / 1024).toFixed(1)} KiB, recommended ${(FILE_SHOULD / 1024).toFixed(0)} KiB`);
+    check("file count under 8000", bundle.files.length <= FILE_COUNT_MAX, `${bundle.files.length} files`);
   }
 
   const html = readFileSync(path.join(ROOT, "dist/index.html"), "utf8");

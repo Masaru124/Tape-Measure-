@@ -84,5 +84,8 @@ export interface PlatformSpec {
   can: CanSpec | null;
   honey: HoneySpec | null;
   nuts: NutSpec[];
+  /** One power-up per 8 tables (from index 7); "none" when absent. */
+  power: "none" | "steam" | "magnet" | "protect";
+  powerTaken: boolean;
   props: PropSpec[];
 }

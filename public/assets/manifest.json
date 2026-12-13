@@ -1,0 +1,14 @@
+{
+  "hdr": "hdr/studio_small_03_1k.hdr",
+  "textures": {
+    "wood": "tex/wood_1k.jpg",
+    "tile": "tex/tile_1k.jpg",
+    "wall": "tex/wall_1k.jpg"
+  },
+  "sizes": {
+    "hdr/studio_small_03_1k.hdr": 1686299,
+    "tex/wood_1k.jpg": 579182,
+    "tex/tile_1k.jpg": 694562,
+    "tex/wall_1k.jpg": 33074
+  }
+}

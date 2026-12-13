@@ -6,9 +6,10 @@ const threeEntry = fileURLToPath(new URL("./node_modules/three/build/three.modul
 export default defineConfig({
   base: "./",
   resolve: {
-    alias: {
-      three: threeEntry,
-    },
+    alias: [
+      {       find: /^three$/,
+      replacement: threeEntry, },
+    ],
   },
   server: { host: "127.0.0.1", port: 5173 },
   preview: { host: "127.0.0.1", port: 4173, strictPort: true },

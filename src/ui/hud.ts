@@ -9,19 +9,25 @@ export class Hud {
   private readonly nuts: HTMLElement;
   private readonly combo: HTMLElement;
   private readonly progress: HTMLElement;
+  private readonly tierLabel: HTMLElement | null;
+  private readonly powerLabel: HTMLElement | null;
   private lastDistance = -1;
   private lastNuts = -1;
   private lastCombo = -1;
   private lastProgress = -1;
+  private lastTier = -1;
+  private lastPower = "";
 
   constructor() {
     this.distance = document.getElementById("distance") as HTMLElement;
     this.nuts = document.getElementById("nut-count") as HTMLElement;
     this.combo = document.getElementById("combo") as HTMLElement;
     this.progress = document.getElementById("progress-fill") as HTMLElement;
+    this.tierLabel = document.getElementById("tier-label");
+    this.powerLabel = document.getElementById("power-label");
   }
 
-  update(metres: number, nuts: number, combo: number, limit: number): void {
+  update(metres: number, nuts: number, combo: number, limit: number, power = "none", magnetT = 0): void {
     const rounded = Math.round(metres);
     if (rounded !== this.lastDistance) {
       this.lastDistance = rounded;
@@ -35,11 +41,26 @@ export class Hud {
       this.lastCombo = combo;
       this.combo.textContent = `x${Math.max(1, combo)}`;
     }
-    const progress = Math.min(1, metres / limit);
+    const tier = Math.floor(metres / limit) + 1;
+    const within = metres % limit;
+    const progress = Math.min(1, within / limit);
     const quantized = Math.round(progress * 1000) / 1000;
     if (quantized !== this.lastProgress) {
       this.lastProgress = quantized;
       this.progress.style.transform = `scaleX(${quantized})`;
+    }
+    if (tier !== this.lastTier && this.tierLabel) {
+      this.lastTier = tier;
+      this.tierLabel.textContent = `tier ${tier}`;
+    }
+    const powerText = power === "steam" ? "STEAM READY" : power === "magnet" ? `MAGNET ${Math.ceil(magnetT)}s` : power === "protect" ? "PROTECT READY" : "";
+    if (powerText !== this.lastPower) {
+      this.lastPower = powerText;
+      if (this.powerLabel) {
+        this.powerLabel.textContent = powerText;
+        this.powerLabel.style.display = powerText ? "" : "none";
+        this.powerLabel.className = `power ${power === "none" ? "" : power}`;
+      }
     }
   }
 
@@ -48,5 +69,11 @@ export class Hud {
     this.lastNuts = -1;
     this.lastCombo = -1;
     this.lastProgress = -1;
+    if (this.powerLabel) {
+      this.powerLabel.style.display = "none";
+      this.powerLabel.className = "power";
+    }
+    this.lastTier = -1;
+    this.lastPower = "";
   }
 }

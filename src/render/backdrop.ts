@@ -29,37 +29,37 @@ interface Palette {
 
 const PALETTES: readonly Palette[] = [
   {
-    wall: "#e2d7c4",
-    grout: "#d3c5ae",
-    cabinet: "#cbb08b",
-    cabinetDark: "#a98d6b",
-    skyTop: "#7fb0d4",
-    skyBottom: "#cfe3ee",
-    cloud: "#ffffff",
-    tint: 0xbcd0da,
+    wall: "#9dab9f",
+    grout: "#8c9a8e",
+    cabinet: "#6f7d74",
+    cabinetDark: "#48544d",
+    skyTop: "#3f7fb8",
+    skyBottom: "#ffdcae",
+    cloud: "#fff8ea",
+    tint: 0x9db2c2,
     haze: "rgba(255,255,255,0)",
   },
   {
-    wall: "#e6d3b4",
-    grout: "#d6bd99",
-    cabinet: "#c9a172",
-    cabinetDark: "#a37c52",
-    skyTop: "#8fbfe0",
-    skyBottom: "#ffe6c0",
-    cloud: "#fff6e4",
-    tint: 0xe3c49b,
-    haze: "rgba(255,220,150,0.05)",
+    wall: "#a8a48f",
+    grout: "#96927d",
+    cabinet: "#77705a",
+    cabinetDark: "#4d4838",
+    skyTop: "#5b8fc0",
+    skyBottom: "#ffc98a",
+    cloud: "#fff1d6",
+    tint: 0xd0a878,
+    haze: "rgba(255,190,110,0.07)",
   },
   {
-    wall: "#c9a887",
-    grout: "#b39070",
-    cabinet: "#b0835c",
-    cabinetDark: "#7f5a3d",
-    skyTop: "#7fa3bd",
-    skyBottom: "#e6b98a",
-    cloud: "#e8c9a4",
-    tint: 0xb98a63,
-    haze: "rgba(120,70,30,0.08)",
+    wall: "#7f8a92",
+    grout: "#6d7880",
+    cabinet: "#5a646c",
+    cabinetDark: "#39424a",
+    skyTop: "#4a7896",
+    skyBottom: "#e8a86c",
+    cloud: "#e0bf95",
+    tint: 0x9d7350,
+    haze: "rgba(90,50,20,0.10)",
   },
 ];
 
@@ -90,8 +90,14 @@ function wallAtlas(): THREE.CanvasTexture {
       ctx.rect(ox, oy, 256, 256);
       ctx.clip();
 
-      // Tiled wall.
+      // Tiled wall: darker at the top so the window band reads brighter.
       ctx.fillStyle = palette.wall;
+      ctx.fillRect(ox, oy, 256, 256);
+      const shade = ctx.createLinearGradient(0, oy, 0, oy + 256);
+      shade.addColorStop(0, "rgba(28,18,10,0.30)");
+      shade.addColorStop(0.55, "rgba(28,18,10,0.10)");
+      shade.addColorStop(1, "rgba(28,18,10,0.02)");
+      ctx.fillStyle = shade;
       ctx.fillRect(ox, oy, 256, 256);
       ctx.strokeStyle = palette.grout;
       ctx.lineWidth = 1;
@@ -111,6 +117,12 @@ function wallAtlas(): THREE.CanvasTexture {
 
       // Upper cabinets with a little per-tile wear.
       ctx.fillStyle = palette.cabinet;
+      ctx.fillRect(ox + 6, oy + 34, 244, 78);
+      const cabShade = ctx.createLinearGradient(0, oy + 34, 0, oy + 112);
+      cabShade.addColorStop(0, "rgba(255,236,200,0.16)");
+      cabShade.addColorStop(0.45, "rgba(255,236,200,0)");
+      cabShade.addColorStop(1, "rgba(20,12,6,0.28)");
+      ctx.fillStyle = cabShade;
       ctx.fillRect(ox + 6, oy + 34, 244, 78);
       ctx.fillStyle = palette.cabinetDark;
       ctx.fillRect(ox + 6, oy + 108, 244, 6);
