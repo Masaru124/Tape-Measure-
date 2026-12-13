@@ -851,6 +851,14 @@ function protectShape(): THREE.BufferGeometry {
   return mergeColored([disc, bar, bar2]);
 }
 
+function buildBestMarkerGeometry(): THREE.BufferGeometry {
+  const pole = colorize(new THREE.CylinderGeometry(0.018, 0.022, 0.72, 8).translate(0, 0.36, 0), 0xffd23f);
+  const finial = colorize(new THREE.SphereGeometry(0.038, 10, 8).translate(0, 0.73, 0), 0xfff0a0);
+  const pennant = colorize(new THREE.BoxGeometry(0.32, 0.15, 0.018).translate(0.16, 0.62, 0), 0xff4b2b);
+  const ribbon = colorize(new THREE.BoxGeometry(0.075, 0.014, 0.94).translate(0, 0.008, 0.32), 0xffd23f);
+  return mergeColored([pole, finial, pennant, ribbon]);
+}
+
 export class Kitchen {
   readonly built: BuiltSegment[] = [];
   private readonly merged = new Map<string, THREE.Mesh>();
@@ -878,6 +886,8 @@ export class Kitchen {
   private readonly puddleInstances: THREE.InstancedMesh;
   private readonly sawInstances: THREE.InstancedMesh;
   private focusX = 0;
+  private bestWorldX = -999;
+  private readonly bestMarker: THREE.Mesh;
   private targetAnchorX = 0;
   private targetAnchorY = 0;
   private targetLatchable = false;
@@ -1043,7 +1053,7 @@ export class Kitchen {
       depthWrite: false,
     });
 
-    this.nutInstances = new THREE.InstancedMesh(this.nutGeometry, this.nutMaterial, 24);
+    this.nutInstances = new THREE.InstancedMesh(this.nutGeometry, this.nutMaterial, 128);
     this.nutInstances.frustumCulled = false;
     this.nutInstances.count = 0;
     scene.add(this.nutInstances);
@@ -1107,6 +1117,19 @@ export class Kitchen {
     this.shelfMesh.count = 0;
     scene.add(this.shelfMesh);
 
+    this.bestMarker = new THREE.Mesh(
+      buildBestMarkerGeometry(),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.28,
+        metalness: 0.45,
+        emissive: 0x553000,
+        emissiveIntensity: 0.4,
+      }),
+    );
+    this.bestMarker.visible = false;
+    scene.add(this.bestMarker);
+
     this.buildStaticRoom();
   }
 
@@ -1136,7 +1159,6 @@ export class Kitchen {
     const tile = this.materials.tile as THREE.MeshStandardMaterial;
     const wall = this.materials.wall as THREE.MeshStandardMaterial;
     const floorMat = this.materials.floor as THREE.MeshStandardMaterial;
-    const wood = this.materials.wood as THREE.MeshStandardMaterial;
 
     // Lower glazed subway-tile backsplash behind counters (y: -0.76..1.18)
     const backsplash = new THREE.Mesh(new THREE.PlaneGeometry(360, 1.94), tile);
@@ -1149,11 +1171,6 @@ export class Kitchen {
     upperWall.position.set(0, 2.88, -1.55);
     upperWall.receiveShadow = true;
     scene.add(upperWall);
-
-    // Continuous oak chair/picture rail separating subway tile and plaster
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(360, 0.065, 0.06), wood);
-    rail.position.set(0, 1.18, -1.51);
-    scene.add(rail);
 
     // Tiled kitchen floor
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(360, 28), floorMat);
@@ -1319,6 +1336,10 @@ export class Kitchen {
         list.push(entry.spec);
       }
     }
+    if (!byKey.has("wood")) byKey.set("wood", []);
+    byKey.get("wood")!.push({
+      x: this.focusX + 40, y: 1.18, z: -1.51, sx: 160, sy: 0.065, sz: 0.06, material: this.materials.wood,
+    });
     for (const mesh of this.merged.values()) {
       this.scene.remove(mesh);
       mesh.geometry.dispose();
@@ -1374,6 +1395,10 @@ export class Kitchen {
 
   setRoom(room: RoomId): void {
     void room;
+  }
+
+  setBestWorldX(worldX: number): void {
+    this.bestWorldX = worldX;
   }
 
   /** Recycle windows & mounted wall shelves infinitely around focusX. */
@@ -1524,7 +1549,7 @@ export class Kitchen {
       if (haloDue) segment.haloTimer = 0.7;
       for (let i = 0; i < segment.platform.nuts.length; i++) {
         const spec = segment.platform.nuts[i];
-        if (haloDue && !spec.taken) {
+        if (haloDue && !spec.taken && (i & 1) === 0) {
           this.particles.spawn(spec.x, spec.y, 0.12, 0.85, 1.1, this.haloColor, 0);
         }
       }
@@ -1533,7 +1558,7 @@ export class Kitchen {
     let nutSlot = 0;
     for (const segment of this.built) {
       const nuts = segment.platform.nuts;
-      for (let i = 0; i < nuts.length && nutSlot < 24; i++) {
+      for (let i = 0; i < nuts.length && nutSlot < 128; i++) {
         const spec = nuts[i];
         this.anchorDummy.position.set(spec.x, spec.y + Math.sin(elapsed * 3.0 + i) * 0.025, 0.12);
         this.anchorDummy.rotation.set(0.25, elapsed * 2.2 + i, 0.12);
@@ -1562,6 +1587,7 @@ export class Kitchen {
     for (const segment of this.built) {
       const p = segment.platform;
       if (p.power === "none" || p.powerTaken) continue;
+      if (p.endX > this.focusX + 12 || p.endX < this.focusX - 8) continue;
       const kind = p.power;
       if (bodySlots[kind] >= 8) continue;
       const hex = kind === "steam" ? 0xff8c1a : kind === "magnet" ? 0x2fb6ff : 0x7dff9a;
@@ -1590,10 +1616,18 @@ export class Kitchen {
       glow(this.focusX, 0.24, 0.16, 0.88 * pulse, auraHex, false);
     }
 
-    // Active latch target reticle glow (soft amber halo that brightens cleanly when latchable)
+    const showBest = this.bestWorldX > 2 && Math.abs(this.bestWorldX - this.focusX) <= 10;
+    this.bestMarker.visible = showBest;
+    if (showBest) {
+      this.bestMarker.position.set(this.bestWorldX, 0.01, -0.32);
+      this.bestMarker.rotation.y = Math.sin(elapsed * 3.2) * 0.14;
+      glow(this.bestWorldX, 0.015, 0.05, 0.9, 0xffd23f, true);
+    }
+
+    // Active latch target reticle glow (soft amber halo that pops crisp gold inside lock cone)
     if (this.targetAnchorX !== 0 || this.targetAnchorY !== 0) {
-      const beat = this.targetLatchable ? 1.15 + Math.sin(elapsed * 18) * 0.14 : 0.72;
-      glow(this.targetAnchorX, this.targetAnchorY, 0.28, 0.30 * beat, this.targetLatchable ? 0xffe066 : 0x997020, false);
+      const beat = this.targetLatchable ? 1.55 + Math.sin(elapsed * 20) * 0.18 : 0.72;
+      glow(this.targetAnchorX, this.targetAnchorY, 0.28, 0.34 * beat, this.targetLatchable ? 0xfff07a : 0x997020, false);
     }
 
     for (const segment of this.built) {

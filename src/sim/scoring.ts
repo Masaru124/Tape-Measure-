@@ -12,6 +12,9 @@ export class Scoring {
   combo = 0;
   bestCombo = 0;
   closeCalls = 0;
+  perfectStreak = 0;
+  bestStreak = 0;
+  perfects = 0;
   bonus = 0;
   score = 0;
 
@@ -21,6 +24,9 @@ export class Scoring {
     this.combo = 0;
     this.bestCombo = 0;
     this.closeCalls = 0;
+    this.perfectStreak = 0;
+    this.bestStreak = 0;
+    this.perfects = 0;
     this.bonus = 0;
     this.score = 0;
   }
@@ -28,6 +34,18 @@ export class Scoring {
   setDistance(metres: number): void {
     this.distance = metres;
     this.score = Math.round(metres + this.hookScore());
+  }
+
+  recordPerfect(isPerfect: boolean): void {
+    if (isPerfect) {
+      this.perfectStreak += 1;
+      this.bestStreak = Math.max(this.bestStreak, this.perfectStreak);
+      this.perfects += 1;
+      this.bonus += 15 * this.perfectStreak;
+    } else {
+      this.perfectStreak = 0;
+    }
+    this.score = Math.round(this.distance + this.hookScore());
   }
 
   addHook(stability: number): void {
@@ -45,6 +63,7 @@ export class Scoring {
 
   resetCombo(): void {
     this.combo = 0;
+    this.perfectStreak = 0;
     this.score = Math.round(this.distance + this.hookScore());
   }
 

@@ -10,7 +10,7 @@ import * as THREE from "three";
 const MAX_SHARDS = 96;
 const MAX_RINGS = 16;
 
-export type VfxEvent = "latch" | "launch" | "land" | "fold" | "pickup" | "save" | "death" | "steam";
+export type VfxEvent = "latch" | "perfect" | "launch" | "land" | "fold" | "pickup" | "save" | "death" | "steam";
 
 export class VfxPool {
   readonly group = new THREE.Group();
@@ -83,6 +83,11 @@ export class VfxPool {
       case "latch":
         this.spawnRing(x, y, 0.34, 0.06, 0.36, 0.26, 0xffd24a, false);
         this.burst(x, y, z, 12, 3.2, 0.32, 0xffd866, 7.5, 0.95);
+        break;
+      case "perfect":
+        this.spawnRing(x, y, 0.36, 0.08, 0.62, 0.34, 0xfff39e, false);
+        this.spawnRing(x, y, 0.36, 0.04, 0.42, 0.24, 0xffc633, false);
+        this.burst(x, y, z, 18, 4.4, 0.42, 0xfff08a, 4.5, 1.15);
         break;
       case "launch":
         this.spawnRing(x, 0.02, 0.05, 0.08, 0.34, 0.24, 0xffdf9e, true);

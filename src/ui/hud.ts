@@ -11,23 +11,35 @@ export class Hud {
   private readonly progress: HTMLElement;
   private readonly tierLabel: HTMLElement | null;
   private readonly powerLabel: HTMLElement | null;
+  private readonly progressBar: HTMLElement | null;
   private lastDistance = -1;
   private lastNuts = -1;
   private lastCombo = -1;
   private lastProgress = -1;
   private lastTier = -1;
   private lastPower = "";
+  private lastDanger = false;
 
   constructor() {
     this.distance = document.getElementById("distance") as HTMLElement;
     this.nuts = document.getElementById("nut-count") as HTMLElement;
     this.combo = document.getElementById("combo") as HTMLElement;
     this.progress = document.getElementById("progress-fill") as HTMLElement;
+    this.progressBar = document.getElementById("progress");
     this.tierLabel = document.getElementById("tier-label");
     this.powerLabel = document.getElementById("power-label");
   }
 
-  update(metres: number, nuts: number, combo: number, limit: number, power = "none", magnetT = 0): void {
+  update(
+    metres: number,
+    nuts: number,
+    combo: number,
+    limit: number,
+    power = "none",
+    magnetT = 0,
+    charges = 0,
+    danger = false,
+  ): void {
     const rounded = Math.round(metres);
     if (rounded !== this.lastDistance) {
       this.lastDistance = rounded;
@@ -41,7 +53,13 @@ export class Hud {
     if (combo !== this.lastCombo) {
       if (this.lastCombo >= 0 && combo > this.lastCombo) this.pop(this.combo);
       this.lastCombo = combo;
-      this.combo.textContent = `x${Math.max(1, combo)}`;
+      const fever = combo >= 5;
+      this.combo.textContent = fever ? `x${combo} FEVER` : `x${Math.max(1, combo)}`;
+      this.combo.className = fever ? "combo fever" : "combo";
+    }
+    if (danger !== this.lastDanger) {
+      this.lastDanger = danger;
+      this.progressBar?.classList.toggle("danger", danger);
     }
     const tier = Math.floor(metres / limit) + 1;
     const within = metres % limit;
@@ -55,7 +73,14 @@ export class Hud {
       this.lastTier = tier;
       this.tierLabel.textContent = `tier ${tier}`;
     }
-    const powerText = power === "steam" ? "STEAM READY" : power === "magnet" ? `MAGNET ${Math.ceil(magnetT)}s` : power === "protect" ? "PROTECT READY" : "";
+    const powerText =
+      power === "steam"
+        ? `STEAM x${Math.max(1, charges)}`
+        : power === "magnet"
+          ? `MAGNET ${Math.ceil(magnetT)}s • 2X`
+          : power === "protect"
+            ? "SHIELD ON"
+            : "";
     if (powerText !== this.lastPower) {
       this.lastPower = powerText;
       if (this.powerLabel) {
@@ -71,6 +96,9 @@ export class Hud {
     this.lastNuts = -1;
     this.lastCombo = -1;
     this.lastProgress = -1;
+    this.combo.className = "combo";
+    this.lastDanger = false;
+    this.progressBar?.classList.remove("danger");
     if (this.powerLabel) {
       this.powerLabel.style.display = "none";
       this.powerLabel.className = "power";

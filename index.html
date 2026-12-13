@@ -183,7 +183,7 @@
       .hud-chips .nuts {
         margin-top: 0;
       }
-      .power, .tier { display: inline-flex; align-items: center; height: 32px; padding: 0 11px; border-radius: 8px; background: rgba(34, 24, 15, 0.72); border: 1px solid rgba(253, 244, 227, 0.2); font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--cream); letter-spacing: 0.02em; }
+      .power, .tier { display: inline-flex; align-items: center; height: 32px; padding: 0 11px; border-radius: 8px; background: rgba(34, 24, 15, 0.72); border: 1px solid rgba(253, 244, 227, 0.2); font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--cream); letter-spacing: 0.02em; white-space: nowrap; }
       .power:not(:empty) { color: var(--tape-hi); border-color: rgba(245, 197, 24, 0.45); }
       .power.steam { color: #ffb45c; border-color: rgba(255, 140, 26, 0.75); background: rgba(74, 38, 8, 0.85); box-shadow: 0 0 14px rgba(255, 140, 26, 0.35); }
       .power.magnet { color: #8fd8ff; border-color: rgba(47, 182, 255, 0.75); background: rgba(8, 40, 62, 0.85); box-shadow: 0 0 14px rgba(47, 182, 255, 0.35); }
@@ -203,6 +203,13 @@
         font-weight: 700;
         color: var(--cream);
         letter-spacing: 0.02em;
+        white-space: nowrap;
+      }
+      .combo.fever {
+        color: #ffe98a;
+        border-color: rgba(255, 198, 42, 0.85);
+        background: rgba(94, 48, 8, 0.88);
+        box-shadow: 0 0 16px rgba(255, 190, 32, 0.45);
       }
 
       #progress {
@@ -224,6 +231,10 @@
         transform: scaleX(0);
         background: linear-gradient(90deg, var(--tape), #ffdf6e);
         box-shadow: 0 0 14px rgba(245, 197, 24, 0.6);
+      }
+      #progress.danger #progress-fill {
+        background: linear-gradient(90deg, #ff5b32, #ff9966);
+        box-shadow: 0 0 18px rgba(255, 72, 32, 0.8);
       }
 
       /* ---------- Blade gauge ---------- */
@@ -567,6 +578,36 @@
         margin-left: auto;
         margin-right: auto;
       }
+      .goal-wrap {
+        width: 100%;
+        max-width: 330px;
+        margin: 6px auto 2px;
+        text-align: left;
+      }
+      .goal-wrap.hidden {
+        display: none;
+      }
+      .goal-label {
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--tape-hi);
+        margin-bottom: 5px;
+      }
+      .goal-track {
+        width: 100%;
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(253, 244, 227, 0.14);
+        overflow: hidden;
+      }
+      .goal-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--tape), #ff9c2a);
+        transition: width 380ms ease-out;
+      }
       .stat b {
         display: block;
         font-family: var(--mono);
@@ -787,6 +828,10 @@
           </div>
           <div class="tiny" id="dead-best">Best 0 m</div>
           <div class="mission-list" id="dead-missions"></div>
+          <div id="dead-goal" class="goal-wrap hidden">
+            <div class="goal-label" id="dead-goal-label"></div>
+            <div class="goal-track"><div class="goal-fill" id="dead-goal-fill"></div></div>
+          </div>
           <button id="restart-btn" class="btn" type="button">Run it back</button>
           <div id="revive-row" class="choice-row hidden">
             <button id="revive-btn" class="btn ghost revive-opt" type="button">

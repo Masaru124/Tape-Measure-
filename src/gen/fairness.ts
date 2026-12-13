@@ -14,7 +14,7 @@ import {
   MOUTH_X,
   PLAYER_Y,
 } from "../sim/constants.ts";
-import { inLadle, inPuddle, inSaw, pathHitsHoney, pathHitsVent } from "../sim/hazards.ts";
+import { inLadle, pathHitsHoney, pathHitsPuddle, pathHitsSaw, pathHitsVent } from "../sim/hazards.ts";
 import { landingAt } from "../sim/landing.ts";
 import type { PlatformSpec } from "./types.ts";
 
@@ -73,11 +73,15 @@ export function solveTable(from: PlatformSpec, to: PlatformSpec, step = 0.02): T
     const x = from.standX + vx * AIR_TIME;
     if (landingAt(x, to) !== "table") continue;
     if (hitsLadleOnArc(from.standX, vx, to)) continue;
-    if (to.puddle && inPuddle(to.puddle, x)) continue;
-    if (to.saw && inSaw(to.saw, x, PLAYER_Y)) continue;
+    if (to.puddle && pathHitsPuddle(to.puddle, x, to.standX)) continue;
+    if (to.saw && pathHitsSaw(to.saw, x, to.standX, PLAYER_Y)) continue;
     if (to.vent && pathHitsVent(to.vent, x, to.standX)) continue;
     if (to.honey && pathHitsHoney(to.honey, x, to.standX)) continue;
-    const room = Math.min(x - to.startX, to.endX - x);
+    let room = Math.min(x - to.startX, to.endX - x);
+    if (to.puddle) room = Math.min(room, x - (to.puddle.x + to.puddle.width * 0.45 + 0.04));
+    if (to.saw) room = Math.min(room, x - (to.saw.x + to.saw.radius + 0.12));
+    if (to.vent) room = Math.min(room, x - (to.vent.x + to.vent.radius));
+    if (to.honey) room = Math.min(room, x - (to.honey.x + to.honey.width * 0.5));
     if (room > margin) {
       margin = room;
       length = held;

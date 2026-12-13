@@ -57,3 +57,22 @@ export function pathHitsVent(vent: VentSpec, from: number, to: number): boolean 
   const hi = Math.max(from, to);
   return hi >= vent.x - vent.radius && lo <= vent.x + vent.radius;
 }
+
+/** True when a slide from `from` to `to` crosses a coffee spill. */
+export function pathHitsPuddle(puddle: PuddleSpec, from: number, to: number): boolean {
+  const half = puddle.width * 0.45 + 0.04;
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  return hi >= puddle.x - half && lo <= puddle.x + half;
+}
+
+/** True when a grounded slide from `from` to `to` intersects a band saw. */
+export function pathHitsSaw(saw: SawSpec, from: number, to: number, y: number): boolean {
+  const dy = y - (saw.y + 0.16);
+  const r = saw.radius + 0.12;
+  if (Math.abs(dy) > r) return false;
+  const dxMax = Math.sqrt(r * r - dy * dy);
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  return hi >= saw.x - dxMax && lo <= saw.x + dxMax;
+}

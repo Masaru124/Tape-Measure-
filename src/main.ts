@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { FIXED_STEP, FixedStepLoop } from "./core/loop.ts";
 import { hashSeed } from "./core/rng.ts";
-import { MOUTH_X, MOUTH_Y, PLAYER_Y, ZONE_METRES } from "./sim/constants.ts";
+import { METRES_PER_UNIT, MOUTH_X, MOUTH_Y, PLAYER_Y, ZONE_METRES } from "./sim/constants.ts";
 import { inLatchRange } from "./sim/latch.ts";
 import { latchBonus } from "./sim/powerups.ts";
 import { Run, type DeathInfo } from "./sim/run.ts";
@@ -83,6 +83,8 @@ class Game {
   private fovPunch = 0;
   private prevLatchable = false;
   private lastCloseCalls = 0;
+  private bestBeforeRun = 0;
+  private passedBest = false;
 
   constructor() {
     this.canvas = this.el<HTMLCanvasElement>("scene");
@@ -134,6 +136,8 @@ class Game {
 
     void this.save.ready().then(() => {
       this.runs = Math.max(this.runs, this.save.data.runs);
+      this.bestBeforeRun = this.save.data.best;
+      this.syncBestMarker();
       this.screens.setBest(this.save.data.best, this.save.data.nuts);
     });
 
@@ -203,6 +207,10 @@ class Game {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.code === "Space") {
       event.preventDefault();
+      if (this.state === "dead" && this.resultsShown && !event.repeat) {
+        void this.restartRun();
+        return;
+      }
       if (!event.repeat) this.pressInput();
     } else if (event.code === "KeyR" && this.state === "dead") {
       void this.restartRun();
@@ -301,6 +309,9 @@ class Game {
     this.fovPunch = 0;
     this.prevLatchable = false;
     this.lastCloseCalls = 0;
+    this.bestBeforeRun = this.save.data.best;
+    this.passedBest = false;
+    this.syncBestMarker();
     this.screens.clearToast();
     this.screens.showRun();
     this.screens.setBest(
@@ -367,7 +378,8 @@ class Game {
     this.clock += dt;
     this.screens.tick(dt);
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
-    this.fovPunch = Math.max(0, this.fovPunch - dt * 14);
+    this.fovPunch *= Math.exp(-8 * dt);
+    if (Math.abs(this.fovPunch) < 0.01) this.fovPunch = 0;
 
     if (this.state === "run") {
       const steps = this.loop.advance(dt);
@@ -383,6 +395,18 @@ class Game {
         if (this.run.phase === "dead") break;
       }
       if (this.state === "run" && this.run.phase === "dead") this.onDeath();
+      if (
+        this.state === "run" &&
+        !this.passedBest &&
+        this.bestBeforeRun > 5 &&
+        this.run.distance >= this.bestBeforeRun
+      ) {
+        this.passedBest = true;
+        this.audio.milestone();
+        this.vfx.trigger("perfect", this.run.playerX, this.run.playerY + 0.45, 0.45);
+        this.fovPunch = Math.max(this.fovPunch, 4.2);
+        this.screens.flash("NEW PERSONAL BEST!!", "good", 2.0);
+      }
     }
     if (this.state !== "run" && this.deathDelay > 0) {
       this.deathDelay -= dt;
@@ -407,8 +431,9 @@ class Game {
         targetAnchor,
         latchBonus(this.run.power),
       );
-    if (isLatchable && !this.prevLatchable && this.run.scoring.hooks < 2) {
-      this.screens.flash("RELEASE NOW!", "good");
+    if (isLatchable && !this.prevLatchable) {
+      this.vfx.trigger("pickup", targetAnchor.x, targetAnchor.y);
+      if (this.run.scoring.hooks < 2) this.screens.flash("RELEASE NOW!", "good");
     }
     this.prevLatchable = isLatchable;
     this.kitchen.setAnchorTarget(targetAnchor.x, targetAnchor.y, isLatchable);
@@ -459,10 +484,39 @@ class Game {
     const events = this.run.events;
     for (let i = 0; i < events.length; i++) {
       switch (events[i]) {
+        case "perfect":
+          this.audio.perfect(this.run.scoring.perfectStreak);
+          this.vfx.trigger("perfect", this.run.platform.anchor.x, this.run.platform.anchor.y, 0.36);
+          this.hitStop = Math.max(this.hitStop, 0.045);
+          this.fovPunch = Math.max(this.fovPunch, 3.8);
+          this.screens.flash(
+            this.run.scoring.combo >= 5
+              ? `FEVER x${this.run.scoring.combo} • PERFECT!`
+              : `PERFECT x${this.run.scoring.perfectStreak}! +${15 * this.run.scoring.perfectStreak}`,
+            "good",
+          );
+          break;
+        case "dodge":
+          this.scoringDodge();
+          break;
+        case "nearmiss":
+          this.audio.uiClick();
+          this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.15);
+          this.hitStop = Math.max(this.hitStop, 0.02);
+          if (this.run.power.kind === "none" && this.run.scoring.perfectStreak === 0) {
+            this.screens.flash("NEAR MISS! +10", "good", 1.1);
+          }
+          break;
+        case "jackpot":
+          this.audio.jackpot();
+          this.vfx.trigger("perfect", this.run.playerX, this.run.playerY + 0.35, 0.45);
+          this.fovPunch = Math.max(this.fovPunch, 3.6);
+          this.screens.flash(this.run.lastJackpot || "MYSTERY JACKPOT!", "good", 1.8);
+          break;
         case "latch":
           this.audio.latch();
           this.vfx.trigger("latch", this.run.platform.anchor.x, this.run.platform.anchor.y, 0.34);
-          this.hitStop = 0.035;
+          this.hitStop = Math.max(this.hitStop, 0.035);
           this.trauma = Math.max(this.trauma, 0.62);
           this.squash = -0.28;
           this.squashVelocity = 0;
@@ -475,6 +529,7 @@ class Game {
         case "launch":
           this.audio.snap();
           this.vfx.trigger("launch", this.run.playerX, this.run.playerY);
+          this.fovPunch = Math.max(this.fovPunch, 2.2);
           this.trauma = Math.max(this.trauma, 0.32);
           break;
         case "snap":
@@ -498,7 +553,7 @@ class Game {
           this.hitStop = Math.max(this.hitStop, 0.05);
           break;
         case "pickup":
-          this.audio.pickup();
+          this.audio.pickup(this.run.nuts % 8);
           this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
           break;
         case "save":
@@ -511,21 +566,24 @@ class Game {
         case "death":
           this.audio.fail();
           this.vfx.trigger("death", this.run.playerX, Math.max(0.1, this.run.playerY));
+          this.trauma = 0.95;
+          this.hitStop = Math.max(this.hitStop, 0.055);
+          this.fovPunch = -2.2;
           break;
         case "boost":
           this.audio.boost();
           this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
-          if (this.run.power.kind === "steam") {
-            this.screens.flash("STEAM READY", "good");
+          if (this.run.power.kind === "steam" && this.run.power.charges === 2) {
+            this.screens.flash("STEAM x2 READY", "good");
           } else {
             this.fovPunch = Math.max(this.fovPunch, 4.5);
-            this.screens.flash("STEAM SURGE! +30", "good");
+            this.screens.flash("STEAM SURGE! +40", "good");
           }
           break;
         case "magnet":
           this.audio.magnet();
           this.vfx.trigger("pickup", this.run.playerX, this.run.playerY + 0.2);
-          this.screens.flash("MAGNET 8s", "good");
+          this.screens.flash("MAGNET 10s • 2X NUTS!", "good");
           break;
         case "protect":
           this.audio.protect();
@@ -534,7 +592,7 @@ class Game {
             this.screens.flash("SHIELD READY", "good");
           } else {
             this.fovPunch = Math.max(this.fovPunch, 3.5);
-            this.screens.flash("SHIELD SAVED YOU!", "good");
+            this.screens.flash("SHIELD BLAST! +25", "good");
           }
           break;
         case "sponge":
@@ -559,6 +617,32 @@ class Game {
       }
     }
     events.length = 0;
+  }
+
+  private syncBestMarker(): void {
+    const best = this.bestBeforeRun > 5 ? this.bestBeforeRun : this.save.data.best;
+    if (best > 5 && this.run.level.platforms.length > 0) {
+      this.kitchen.setBestWorldX(this.run.level.platforms[0].standX + best / METRES_PER_UNIT);
+    } else {
+      this.kitchen.setBestWorldX(-999);
+    }
+  }
+
+  private scoringDodge(): void {
+    const p = this.run.platform;
+    if (this.run.power.kind !== "none" || this.run.scoring.perfectStreak > 0) return;
+    const name = p.saw
+      ? "SAW"
+      : p.puddle
+        ? "COFFEE"
+        : p.vent
+          ? "VENT"
+          : p.honey
+            ? "HONEY"
+            : p.ladle
+              ? "LADLE"
+              : "";
+    if (name) this.screens.flash(`CLEARED ${name}! +15`, "good", 1.1);
   }
 
   private async bankRun(): Promise<void> {
@@ -627,11 +711,17 @@ class Game {
     const falling = this.state === "run" && run.phase === "falling";
     const airborne = flying || knocked || falling;
 
+    const extending = this.state === "run" && run.phase === "extending";
+    const s = extending ? run.blade.stability : 0;
+
     this.player.group.position.set(x, y, 0);
     if (falling) {
       this.player.group.rotation.z = -run.fallProgress * Math.PI * 2.2;
     } else if (flying || knocked) {
       this.player.group.rotation.z = Math.atan2(run.speedY, run.speedX) * 0.85;
+    } else if (extending) {
+      const tremor = s > 0.78 ? Math.sin(this.clock * 65) * 0.025 * (s - 0.78) * 4.5 : 0;
+      this.player.group.rotation.z = -s * 0.14 + tremor;
     } else {
       this.player.group.rotation.z = 0;
     }
@@ -642,7 +732,11 @@ class Game {
       this.squashVelocity += (-this.squash * 240 - this.squashVelocity * 20) * dt;
       this.squash += this.squashVelocity * dt;
       if (Math.abs(this.squash) < 0.0005) this.squash = 0;
-      this.player.group.scale.set(1 - this.squash * 0.42, 1 + this.squash * 0.8, 1 - this.squash * 0.25);
+      this.player.group.scale.set(
+        (1 - this.squash * 0.42) * (1 + s * 0.09),
+        (1 + this.squash * 0.8) * (1 - s * 0.11),
+        1 - this.squash * 0.25,
+      );
     }
 
     this.shadow.visible = !airborne;
@@ -661,7 +755,17 @@ class Game {
     this.arc.update(run.blade.stability, run.blade.foldT > 0 && run.blade.foldT < 1, dt);
 
     this.sponge.update(run.pressure.x, this.state === "run", dt, run.distance);
-    this.hud.update(run.distance, run.nuts, run.scoring.combo, ZONE_METRES, run.power.kind, run.power.magnetT);
+    const spongeDanger = this.state === "run" && run.playerX - run.pressure.x <= 1.0;
+    this.hud.update(
+      run.distance,
+      run.nuts,
+      run.scoring.combo,
+      ZONE_METRES,
+      run.power.kind,
+      run.power.magnetT,
+      run.power.charges,
+      spongeDanger,
+    );
   }
 
   private updateCamera(dt: number): void {
@@ -681,10 +785,11 @@ class Game {
       ly = portrait ? 0.66 : 0.48;
     } else {
       const fallOffset = run.phase === "falling" ? Math.max(-0.55, run.playerY * 0.45) : 0;
-      cx = run.playerX - (portrait ? 0.65 : 0.7);
+      const aimShift = this.state === "run" && run.phase === "extending" ? 1.35 * Math.min(1, run.blade.stability * 1.4) : 0;
+      cx = run.playerX - (portrait ? 0.65 : 0.7) + aimShift;
       cy = (portrait ? 1.84 : 1.56) + fallOffset * 0.4;
       cz = portrait ? 7.4 : 5.2;
-      lx = run.playerX + (portrait ? 0.55 : 0.45);
+      lx = run.playerX + (portrait ? 0.55 : 0.45) + aimShift;
       ly = (portrait ? 0.28 : 0.26) + fallOffset;
     }
 
@@ -693,7 +798,8 @@ class Game {
     this.camera.position.y += (cy - this.camera.position.y) * k;
     this.camera.position.z += (cz - this.camera.position.z) * k;
 
-    const targetFov = (portrait ? 44 : 38) + this.fovPunch;
+    const holdFocus = this.state === "run" && run.phase === "extending" ? -2.8 * run.blade.stability : 0;
+    const targetFov = (portrait ? 44 : 38) + holdFocus + this.fovPunch;
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-8 * dt));
       this.camera.updateProjectionMatrix();
@@ -751,6 +857,10 @@ class Game {
           if (Math.abs(p.metres - metres) < Math.abs(best.metres - metres)) best = p;
         }
         this.run.level.ensure(best.endX + 45);
+        if (!this.kitchen.built.some((segment) => segment.platform.index === best.index)) {
+          this.kitchen.clear();
+          this.builtCount = 0;
+        }
         this.addLevelPlatforms();
         this.state = "run";
         this.deathDelay = -1;

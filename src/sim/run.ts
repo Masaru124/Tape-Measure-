@@ -37,6 +37,8 @@ import { LevelGenerator } from "../gen/generator.ts";
 import type { AnchorKind, ExtraKind, PlatformSpec } from "../gen/types.ts";
 import { pickMissions, updateMissions, type Mission } from "./missions.ts";
 import {
+  MAGNET_NUT_MULTIPLIER,
+  SHIELD_SAVE_BONUS,
   STEAM_BONUS_SCORE,
   consumeProtect,
   consumeSteam,
@@ -64,6 +66,8 @@ export type RunPhase =
 
 export type RunEventType =
   | "latch"
+  | "perfect"
+  | "dodge"
   | "launch"
   | "snap"
   | "clack"
@@ -79,7 +83,9 @@ export type RunEventType =
   | "squelch"
   | "boost"
   | "magnet"
-  | "protect";
+  | "protect"
+  | "nearmiss"
+  | "jackpot";
 
 export type HazardHit = "safe" | "gap" | "coffee" | "saw";
 
@@ -163,6 +169,7 @@ export class Run {
   nuts = 0;
   distance = 0;
   death: DeathInfo | null = null;
+  lastJackpot = "";
 
   private vx = 0;
   private vy = 0;
@@ -176,6 +183,7 @@ export class Run {
   private fallText: string | null = null;
   private flightFromX = 0;
   private flightToX = 0;
+  private flightSteam = false;
   private launchSpeed = 0;
   private recoverT = 0;
   private lastLatchableAt = -10;
@@ -185,6 +193,7 @@ export class Run {
   private comboTime = 0;
   private passedVentIndex = -1;
   private passedHoneyIndex = -1;
+  private nearmissPlatformIndex = -1;
 
   constructor(seed = 20261210) {
     this.seed = seed >>> 0;
@@ -502,6 +511,14 @@ export class Run {
   private latchNow(): void {
     this.phase = "latched";
     this.blade.latch();
+    const err = pointDistance(this.tipWorldX, this.tipWorldY, this.platform.anchor);
+    if (err <= 0.12) {
+      this.scoring.recordPerfect(true);
+      this.nuts += this.scoring.combo >= 5 ? 2 : 1;
+      this.emit("perfect");
+    } else {
+      this.scoring.recordPerfect(false);
+    }
     this.emit("latch");
   }
 
@@ -510,12 +527,13 @@ export class Run {
     if (!next) return;
     const boost = consumeSteam(this.power);
     const rawSpeed = LAUNCH_BASE + LAUNCH_K * this.blade.length + speedBonusAt(this.distance);
+    this.flightSteam = boost > 0;
     if (boost > 0) {
       const airTime = (2 * LAUNCH_LIFT) / GRAVITY;
       const safeMaxVx = (next.standX - this.playerX) / airTime;
       const safeMinVx = (next.startX + 1.15 - this.playerX) / airTime;
       this.launchSpeed = Math.max(safeMinVx, Math.min(safeMaxVx, rawSpeed + boost));
-      this.pressure.pushBack(this.playerX, 1.8);
+      this.pressure.pushBack(this.playerX, 2.4);
       this.scoring.addBonus(STEAM_BONUS_SCORE);
       this.emit("boost");
     } else {
@@ -539,25 +557,40 @@ export class Run {
     this.collectNuts(dt);
     this.updateDistance();
     const next = this.nextPlatform;
-    if (next?.ladle && inLadle(next.ladle, this.playerX, this.playerY)) {
+    if (next?.ladle && !this.flightSteam && inLadle(next.ladle, this.playerX, this.playerY)) {
       if (this.tryProtectSave(next.standX, true)) return;
       this.emit("clang");
       this.beginFall("short", "The ladle knocked the casing out of the air.");
       return;
+    }
+    if (
+      next?.ladle &&
+      !this.flightSteam &&
+      Math.abs(this.playerX - next.ladle.x) <= next.ladle.radius + 0.32 &&
+      Math.hypot(this.playerX - next.ladle.x, this.playerY - next.ladle.y) <= next.ladle.radius + 0.42
+    ) {
+      this.triggerNearMiss(next.index);
     }
     if (this.vy < 0 && this.playerY <= PLAYER_Y) this.touchdown();
   }
 
   /**
    * Protect shield saves the casing from any lethal hit, fold, or missed jump,
-   * snapping it cleanly to safety and pushing back the sponge.
+   * blasts away local counter hazards, preserves combo, and pushes the sponge back.
    */
   private tryProtectSave(safeX: number, advancePlatform = false): boolean {
     if (!consumeProtect(this.power)) return false;
+    this.scoring.addBonus(SHIELD_SAVE_BONUS);
     this.emit("protect");
+    const targetPlatform = advancePlatform && this.nextPlatform ? this.nextPlatform : this.platform;
+    targetPlatform.saw = null;
+    targetPlatform.puddle = null;
+    targetPlatform.vent = null;
+    targetPlatform.can = null;
+    targetPlatform.honey = null;
     if (advancePlatform && this.nextPlatform) {
       this.settle();
-      this.pressure.pushBack(this.playerX, 2.0);
+      this.pressure.pushBack(this.playerX, 2.5);
       return true;
     }
     this.blade.reset();
@@ -567,10 +600,11 @@ export class Run {
     this.prevPlayerY = this.playerY;
     this.vx = 0;
     this.vy = 0;
+    this.flightSteam = false;
     this.slideHoney = false;
     this.fallText = null;
     this.phase = "idle";
-    this.pressure.pushBack(this.playerX, 2.0);
+    this.pressure.pushBack(this.playerX, 2.5);
     this.updateDistance();
     return true;
   }
@@ -670,6 +704,13 @@ export class Run {
       this.beginFall(kind);
       return;
     }
+    const edgeClose = next.endX - this.playerX <= 0.48;
+    const sawClose = next.saw ? Math.abs(this.playerX - next.saw.x) <= next.saw.radius + 0.42 : false;
+    const puddleClose = next.puddle ? Math.abs(this.playerX - next.puddle.x) <= next.puddle.width * 0.5 + 0.4 : false;
+    const ventClose = next.vent ? Math.abs(this.playerX - next.vent.x) <= next.vent.radius + 0.4 : false;
+    if (edgeClose || sawClose || puddleClose || ventClose) {
+      this.triggerNearMiss(next.index);
+    }
     this.playerY = PLAYER_Y;
     if (this.playerX < next.standX) {
       this.slideFromX = this.playerX;
@@ -751,9 +792,13 @@ export class Run {
         this.ventsPassed += 1;
         this.passedVentIndex = next.index;
       }
-      if (next.honey && this.slideHoney && this.passedHoneyIndex !== next.index) {
+      if (next.honey && this.passedHoneyIndex !== next.index) {
         this.honeyPassed += 1;
         this.passedHoneyIndex = next.index;
+      }
+      if (next.saw || next.puddle || next.vent || next.honey || next.ladle) {
+        this.scoring.addBonus(15);
+        this.emit("dodge");
       }
       this.playerX = next.standX;
     }
@@ -767,16 +812,50 @@ export class Run {
     this.currentIndex = Math.min(this.currentIndex + 1, this.level.platforms.length - 1);
     this.level.ensure(this.playerX + 40);
     this.blade.reset();
+    this.flightSteam = false;
     this.slideHoney = false;
     this.fallText = null;
     this.phase = "idle";
     this.updateDistance();
+    this.rollJackpot();
     this.emit("land");
+  }
+
+  private triggerNearMiss(index: number): void {
+    if (this.nearmissPlatformIndex === index) return;
+    this.nearmissPlatformIndex = index;
+    this.scoring.addBonus(10);
+    this.emit("nearmiss");
+  }
+
+  private rollJackpot(): void {
+    const hooks = this.scoring.hooks;
+    const streak = this.scoring.perfectStreak;
+    const hitFifth = hooks > 0 && hooks % 5 === 0;
+    const hitStreak = streak >= 3 && streak % 3 === 0;
+    if (!hitFifth && !hitStreak) return;
+    const mix =
+      (this.seed ^ Math.imul(hooks, 2654435761) ^ Math.imul(streak + 1, 2246822519)) >>> 0;
+    const roll = mix % 100;
+    if (hitFifth && roll < 34 && this.power.kind === "none") {
+      const kind = roll < 17 ? "magnet" : "protect";
+      grantPower(this.power, kind);
+      this.lastJackpot = kind === "magnet" ? "JACKPOT • MAGNET!" : "JACKPOT • SHIELD!";
+    } else {
+      const bonusNuts = hitFifth ? 6 + (roll % 10) : 5;
+      this.nuts += bonusNuts;
+      this.scoring.addBonus(bonusNuts * 10);
+      this.lastJackpot = hitFifth
+        ? `MYSTERY JACKPOT! +${bonusNuts} NUTS`
+        : `STREAK JACKPOT! +${bonusNuts} NUTS`;
+    }
+    this.emit("jackpot");
   }
 
   private collectNuts(dt = 0): void {
     const radius = nutRadius(this.power);
     const magnetOn = this.power.kind === "magnet" && this.power.magnetT > 0;
+    const streamOn = this.flightSteam && this.phase === "flying";
     const candidates = [this.platform, this.nextPlatform];
     for (const platform of candidates) {
       if (!platform) continue;
@@ -796,9 +875,10 @@ export class Run {
         const dx = this.playerX - nut.x;
         const dy = this.playerY + 0.1 - nut.y;
         const distSq = dx * dx + dy * dy;
-        if (magnetOn && dt > 0 && distSq <= 2.6 * 2.6 && distSq > 0.01) {
+        const pullRadius = magnetOn ? 4.2 : streamOn ? 1.85 : 0;
+        if (pullRadius > 0 && dt > 0 && distSq <= pullRadius * pullRadius && distSq > 0.01) {
           const dist = Math.sqrt(distSq);
-          const pull = Math.min(dist, 6.5 * dt);
+          const pull = Math.min(dist, (magnetOn ? 9.5 : 7.5) * dt);
           nut.x += (dx / dist) * pull;
           nut.y += (dy / dist) * pull;
         }
@@ -806,7 +886,8 @@ export class Run {
         const ny = nut.y - (this.playerY + 0.1);
         if (nx * nx + ny * ny <= radius * radius) {
           nut.taken = true;
-          this.nuts += 1;
+          const feverMult = this.scoring.combo >= 5 ? 2 : 1;
+          this.nuts += (magnetOn ? MAGNET_NUT_MULTIPLIER : 1) * feverMult;
           this.emit("pickup");
         }
       }

@@ -235,10 +235,22 @@ export class AudioSynth {
     this.burst(0.14, 240 * pitch, 0.09, 0.09);
   }
 
-  pickup(): void {
-    const base = 880 + Math.random() * 120;
-    this.ping(base, 0.1, 0.1);
-    this.ping(base * 1.5, 0.08, 0.09);
+  pickup(step = 0): void {
+    const scale = [1.0, 1.122, 1.26, 1.498, 1.682, 2.0, 2.245, 2.52];
+    const ratio = scale[Math.max(0, Math.floor(step)) % scale.length];
+    const base = 784 * ratio;
+    this.ping(base, 0.095, 0.1);
+    this.ping(base * 1.5, 0.065, 0.08);
+  }
+
+  /** Bullseye latch shimmer ascending with consecutive perfect streaks. */
+  perfect(streak = 1): void {
+    const scale = [1.0, 1.122, 1.26, 1.498, 1.682, 2.0];
+    const ratio = scale[Math.min(scale.length - 1, Math.max(0, streak - 1))];
+    const root = 659.25 * ratio;
+    this.ping(root, 0.13, 0.16);
+    this.ping(root * 1.5, 0.11, 0.22, 0.035);
+    this.ping(root * 2, 0.09, 0.28, 0.07);
   }
 
   /** Steam boost pickup / launch: short upward hiss-whistle. */
@@ -341,6 +353,22 @@ export class AudioSynth {
     this.ping(523.25, 0.18, 0.2);
     this.ping(783.99, 0.16, 0.22, 0.09);
     this.ping(1046.5, 0.14, 0.3, 0.18);
+  }
+
+  /** Personal best or major distance milestone fanfare. */
+  milestone(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      this.ping(notes[i], 0.18, 0.28, i * 0.065);
+    }
+  }
+
+  /** Variable-ratio mystery jackpot arpeggio. */
+  jackpot(): void {
+    const notes = [659.25, 783.99, 880, 1046.5, 1318.51];
+    for (let i = 0; i < notes.length; i++) {
+      this.ping(notes[i], 0.16, 0.24, i * 0.05);
+    }
   }
 
   /** The blade folds: a short falling triangle plus a damp thud. */

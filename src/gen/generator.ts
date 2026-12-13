@@ -7,13 +7,13 @@
  */
 
 import { mulberry32, type Rng } from "../core/rng.ts";
-import { HOOK_OFFSET, LAUNCH_K, METRES_PER_UNIT, STAND_BACK } from "../sim/constants.ts";
+import { GRAVITY, HOOK_OFFSET, LAUNCH_K, LAUNCH_LIFT, METRES_PER_UNIT, PLAYER_Y, STAND_BACK } from "../sim/constants.ts";
 import { powerForPlatform } from "../sim/powerups.ts";
 import { CHUNK_TEMPLATES, type ChunkTemplate } from "./chunks.ts";
 import { gapSolvable, maxGapAt } from "./budget.ts";
-import { landingX, latchLength, solveTable } from "./fairness.ts";
+import { AIR_TIME, horizontalSpeed, landingX, latchLength, solveTable } from "./fairness.ts";
 import { inRestWindow, roomAt } from "./rooms.ts";
-import type { AnchorKind, PlatformSpec, PropKind, PropSpec } from "./types.ts";
+import type { AnchorKind, NutSpec, PlatformSpec, PropKind, PropSpec } from "./types.ts";
 
 const FIRST_LENGTH = 9.2;
 
@@ -51,7 +51,7 @@ export class LevelGenerator {
   private append(): PlatformSpec {
     const index = this.nextIndex++;
     const isStart = index === 0;
-    let length = isStart ? FIRST_LENGTH : 3.55 + this.rng() * 0.8;
+    let length = isStart ? FIRST_LENGTH : 4.25 + this.rng() * 0.55;
     // Give slightly more runway when a previous platform held a steam boost.
     if (!isStart && powerForPlatform(index - 1) === "steam") length += 0.3;
     const startX = this.nextStart;
@@ -77,32 +77,29 @@ export class LevelGenerator {
     const anchorY = 0.3 - template.drop;
     const anchorKind: AnchorKind = template.anchor;
 
-    const nutA = { x: endX + gap * 0.52, y: 0.95, taken: false };
-    const nuts = [nutA];
-    if (template.nuts === 2) {
-      nuts.push({ x: startX + length * 0.52, y: 0.6, taken: false });
-    }
-
-    // Surface hazards belong to THIS platform (`startX..endX`) so physics and
-    // visuals agree 1:1 with no off-by-one platform shift.
+    // Place landing-zone hazards squarely inside the early-latch band [2.8..3.55]
+    // so careless early releases hit them, while committed holds vault cleanly past.
     const puddle =
       !isStart && template.hazard === "coffee"
-        ? { x: startX + 0.42, width: 0.78 }
+        ? { x: startX + 3.12, width: 0.78 }
         : null;
     const saw =
       !isStart && template.hazard === "saw"
-        ? { x: startX + 0.46, y: 0.035, radius: 0.24 }
+        ? { x: startX + 3.15, y: 0.035, radius: 0.25 }
         : null;
 
-    const vent = !isStart && extra === "vent" ? { x: startX + 0.92, radius: 0.24 } : null;
+    const vent = !isStart && extra === "vent" ? { x: startX + 3.12, radius: 0.26 } : null;
     const ladle =
-      !isStart && extra === "ladle" ? { x: startX + 2.35, y: 0.96, radius: 0.19 } : null;
-    const canSpeed = 1.2 + Math.min(0.45, Math.max(0, metres - 100) / 500);
+      !isStart && extra === "ladle" ? { x: startX + 2.2, y: 1.04, radius: 0.19 } : null;
+    const canSpeed = 1.5 + Math.min(0.45, Math.max(0, metres - 100) / 400);
     const can =
       !isStart && extra === "can"
-        ? { x: startX + 0.55, speed: canSpeed, radius: 0.18, dir: 1 as const }
+        ? { x: endX - STAND_BACK - 2.05, speed: canSpeed, radius: 0.18, dir: 1 as const }
         : null;
-    const honey = !isStart && extra === "honey" ? { x: startX + 0.98, width: 0.72 } : null;
+    const honey = !isStart && extra === "honey" ? { x: startX + 3.12, width: 0.78 } : null;
+
+    const previous = this.platforms[this.platforms.length - 1];
+    const nuts = this.makeNuts(isStart, previous, startX, endX, length, template, puddle, saw, vent, honey, ladle);
 
     const props = this.makeProps(startX, endX, isStart, template);
     const platform: PlatformSpec = {
@@ -133,7 +130,6 @@ export class LevelGenerator {
       platform.anchor.x = endX + platform.gapWidth + HOOK_OFFSET;
     }
 
-    const previous = this.platforms[this.platforms.length - 1];
     if (previous && !solveTable(previous, platform).ok) {
       platform.hazard = "none";
       platform.puddle = null;
@@ -172,18 +168,29 @@ export class LevelGenerator {
     if (isStart) return CHUNK_TEMPLATES[0];
     const room = roomAt(metres).id;
     const gapMin = Math.max(0.62, 0.8 - (tier - 1) * 0.02);
+    // Tier 1 teaches each room's signature obstacle progressively; past 150 m all hazards stay active.
     let viable = CHUNK_TEMPLATES.filter(
       (entry) =>
-        entry.gapMin <= Math.max(maxGap, gapMin) + 0.02 && entry.minMetres <= metres && entry.room === room,
+        entry.gapMin <= Math.max(maxGap, gapMin) + 0.02 &&
+        entry.minMetres <= metres &&
+        (metres >= 150 || entry.room === room),
     );
     if (rest) {
       const calmest = viable.filter((entry) => entry.hazard === "none" && entry.extra === "none");
       const humble = viable.filter((entry) => entry.hazard === "none");
       if (calmest.length > 0) viable = calmest;
       else if (humble.length > 0) viable = humble;
-      if (viable.length === 0 || viable.every((entry) => entry.extra !== "none")) {
+      if (
+        viable.length === 0 ||
+        viable.every((entry) => entry.extra !== "none") ||
+        (viable.length === 1 && viable[0].id === this.lastTemplateId)
+      ) {
         const anyCalm = CHUNK_TEMPLATES.filter(
-          (entry) => entry.hazard === "none" && entry.extra === "none" && entry.gapMin <= maxGap + 0.02,
+          (entry) =>
+            entry.hazard === "none" &&
+            entry.extra === "none" &&
+            entry.gapMin <= maxGap + 0.02 &&
+            entry.id !== this.lastTemplateId,
         );
         if (anyCalm.length > 0) viable = anyCalm;
       }
@@ -211,6 +218,56 @@ export class LevelGenerator {
       if (roll <= 0) return item.entry;
     }
     return viable[viable.length - 1];
+  }
+
+  private makeNuts(
+    isStart: boolean,
+    previous: PlatformSpec | undefined,
+    startX: number,
+    endX: number,
+    length: number,
+    template: ChunkTemplate,
+    puddle: PlatformSpec["puddle"],
+    saw: PlatformSpec["saw"],
+    vent: PlatformSpec["vent"],
+    honey: PlatformSpec["honey"],
+    ladle: PlatformSpec["ladle"],
+  ): NutSpec[] {
+    const nuts: NutSpec[] = [];
+    if (isStart || !previous) {
+      const standX = endX - STAND_BACK;
+      nuts.push(
+        { x: standX - 3.0, y: 0.44, taken: false },
+        { x: standX - 1.9, y: 0.44, taken: false },
+        { x: standX - 0.9, y: 0.44, taken: false },
+      );
+      return nuts;
+    }
+
+    // 3-nut Subway Surfers guiding arc tracing the clean slingshot trajectory over the gap
+    const vx = horizontalSpeed(latchLength(previous), previous.metres);
+    for (const frac of [0.28, 0.48, 0.68]) {
+      const t = AIR_TIME * frac;
+      const x = previous.standX + vx * t;
+      let y = PLAYER_Y + LAUNCH_LIFT * t - 0.5 * GRAVITY * t * t;
+      if (ladle && Math.abs(x - ladle.x) <= ladle.radius + 0.4) {
+        y = Math.max(0.46, ladle.y - ladle.radius - 0.22);
+      }
+      nuts.push({ x, y: Math.max(0.42, Math.min(1.12, y)), taken: false });
+    }
+
+    // High-risk bonus nut floating directly over ground obstacle, plus safe post-hazard landing nuts
+    const hazX = saw?.x ?? puddle?.x ?? vent?.x ?? honey?.x;
+    if (hazX !== undefined) {
+      nuts.push({ x: hazX, y: 0.92, taken: false });
+    }
+    const safeStart = hazX !== undefined ? hazX + 0.58 : startX + length * 0.66;
+    const trailX = Math.max(safeStart, endX - 0.95);
+    nuts.push({ x: Math.min(endX - 0.45, trailX), y: 0.42, taken: false });
+    if (template.nuts === 2) {
+      nuts.push({ x: Math.min(endX - 0.35, trailX + 0.38), y: 0.42, taken: false });
+    }
+    return nuts;
   }
 
   private makeProps(startX: number, endX: number, isStart: boolean, template: ChunkTemplate): PropSpec[] {
