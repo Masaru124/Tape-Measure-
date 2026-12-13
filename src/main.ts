@@ -301,6 +301,7 @@ class Game {
     this.fovPunch = 0;
     this.prevLatchable = false;
     this.lastCloseCalls = 0;
+    this.screens.clearToast();
     this.screens.showRun();
     this.screens.setBest(
       Math.max(this.save.data.best, this.run.distance),
@@ -315,6 +316,7 @@ class Game {
 
   private async restartRun(): Promise<void> {
     if (this.adBusy) return;
+    this.audio.unlock();
     this.audio.uiClick();
     if (this.ads.canShowInterstitial()) {
       this.adBusy = true;
@@ -411,6 +413,13 @@ class Game {
     this.prevLatchable = isLatchable;
     this.kitchen.setAnchorTarget(targetAnchor.x, targetAnchor.y, isLatchable);
     this.kitchen.update(dt, this.clock, this.run.canTime, this.run.currentIndex, this.run.power.kind);
+    this.audio.setMusic({
+      mode: this.state,
+      combo: this.run.scoring.combo,
+      distance: this.run.distance,
+      power: this.run.power.kind,
+      tension: this.state === "run" && this.run.phase === "extending" ? this.run.blade.stability : 0,
+    });
     this.vfx.update(dt);
     this.updateCamera(dt);
     this.bloom.render(this.scene, this.camera);
@@ -602,11 +611,11 @@ class Game {
     const portrait = this.camera.aspect < 1.05;
     const x = this.run.playerX;
     this.camera.position.set(
-      x - (portrait ? 1.1 : 0.7),
-      portrait ? 1.75 : 1.6,
-      portrait ? 6.6 : 5.2,
+      x - (portrait ? 0.65 : 0.7),
+      portrait ? 1.86 : 1.6,
+      portrait ? 7.4 : 5.2,
     );
-    this.camera.lookAt(x + (portrait ? 0.2 : 0.35), portrait ? 0.28 : 0.26, 0);
+    this.camera.lookAt(x + (portrait ? 0.55 : 0.45), portrait ? 0.28 : 0.26, 0);
   }
 
   private syncVisuals(dt: number, alpha: number): void {
@@ -672,10 +681,10 @@ class Game {
       ly = portrait ? 0.66 : 0.48;
     } else {
       const fallOffset = run.phase === "falling" ? Math.max(-0.55, run.playerY * 0.45) : 0;
-      cx = run.playerX - (portrait ? 1.1 : 0.7);
-      cy = (portrait ? 1.72 : 1.56) + fallOffset * 0.4;
-      cz = portrait ? 6.5 : 5.2;
-      lx = run.playerX + (portrait ? 0.2 : 0.35);
+      cx = run.playerX - (portrait ? 0.65 : 0.7);
+      cy = (portrait ? 1.84 : 1.56) + fallOffset * 0.4;
+      cz = portrait ? 7.4 : 5.2;
+      lx = run.playerX + (portrait ? 0.55 : 0.45);
       ly = (portrait ? 0.28 : 0.26) + fallOffset;
     }
 

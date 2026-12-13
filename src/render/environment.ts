@@ -1605,6 +1605,12 @@ export class Kitchen {
       if (p.puddle && p.puddle.x > this.focusX - 4) {
         glow(p.puddle.x, 0.012, 0.08, p.puddle.width * 1.15, 0xff5233, true);
       }
+      if (p.honey && p.honey.x > this.focusX - 4) {
+        glow(p.honey.x, 0.012, 0.04, p.honey.width * 1.18, 0xffb31a, true);
+      }
+      if (p.vent && p.vent.x > this.focusX - 4) {
+        glow(p.vent.x, 0.012, 0.02, p.vent.radius * 2.2, 0xcbe8ff, true);
+      }
     }
 
     this.glowInstances.count = glowSlot;
@@ -1649,7 +1655,7 @@ export class Kitchen {
         }
       }
       if (p.honey && hSlot < 16) {
-        dummy.position.set(p.honey.x, 0, 0.02);
+        dummy.position.set(p.honey.x, 0.008, 0.02);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(p.honey.width * 1.25, 1, 1.05);
         dummy.updateMatrix();

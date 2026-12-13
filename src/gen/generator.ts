@@ -94,15 +94,15 @@ export class LevelGenerator {
         ? { x: startX + 0.46, y: 0.035, radius: 0.24 }
         : null;
 
-    const vent = !isStart && extra === "vent" ? { x: startX + 1.25, radius: 0.26 } : null;
+    const vent = !isStart && extra === "vent" ? { x: startX + 0.92, radius: 0.24 } : null;
     const ladle =
       !isStart && extra === "ladle" ? { x: startX + 2.35, y: 0.96, radius: 0.19 } : null;
-    const canSpeed = 0.85 + Math.min(0.45, Math.max(0, metres - 100) / 500);
+    const canSpeed = 1.2 + Math.min(0.45, Math.max(0, metres - 100) / 500);
     const can =
       !isStart && extra === "can"
-        ? { x: startX + 0.28, speed: canSpeed, radius: 0.18, dir: 1 as const }
+        ? { x: startX + 0.55, speed: canSpeed, radius: 0.18, dir: 1 as const }
         : null;
-    const honey = !isStart && extra === "honey" ? { x: startX + 1.45, width: 0.88 } : null;
+    const honey = !isStart && extra === "honey" ? { x: startX + 0.98, width: 0.72 } : null;
 
     const props = this.makeProps(startX, endX, isStart, template);
     const platform: PlatformSpec = {

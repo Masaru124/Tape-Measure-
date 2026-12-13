@@ -7,10 +7,13 @@
  * built on demand. The master gain is the single mute point used by the
  * Playables audio-enabled callback.
  */
+import { MusicEngine, type MusicState } from "./music.ts";
+
 export class AudioSynth {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private readonly music = new MusicEngine();
   private muted = false;
   private tickAccum = 0;
   private lastTickAt = 0;
@@ -51,28 +54,41 @@ export class AudioSynth {
         data[i] = Math.random() * 2 - 1;
       }
       this.noiseBuffer = buffer;
+      this.music.attach(this.ctx, master, buffer);
+      this.music.setMuted(this.muted);
     }
     if (this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => undefined);
+      void this.ctx.resume().then(() => this.music.start()).catch(() => undefined);
+    } else if (this.ctx.state === "running") {
+      this.music.start();
     }
   }
 
   setMuted(value: boolean): void {
     this.muted = value;
+    this.music.setMuted(value);
     if (this.ctx && this.master) {
       this.master.gain.setTargetAtTime(value ? 0 : this.masterLevel, this.ctx.currentTime, 0.02);
     }
   }
 
+  setMusic(state: MusicState): void {
+    this.music.setState(state);
+  }
+
   suspend(): void {
+    this.music.setPaused(true);
     if (this.ctx && this.ctx.state === "running") {
       void this.ctx.suspend().catch(() => undefined);
     }
   }
 
   resume(): void {
+    this.music.setPaused(false);
     if (this.ctx && this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => undefined);
+      void this.ctx.resume().then(() => this.music.start()).catch(() => undefined);
+    } else if (this.ctx && this.ctx.state === "running") {
+      this.music.start();
     }
   }
 

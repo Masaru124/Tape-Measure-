@@ -93,13 +93,18 @@ export class Screens {
     this.dead.classList.remove("hidden");
     this.title.classList.add("hidden");
     this.hud.classList.remove("on");
-    this.toast.className = "";
-    this.toastTimer = 0;
+    this.clearToast();
   }
 
   hideResults(): void {
     this.dead.classList.add("hidden");
     this.reviveRow.classList.add("hidden");
+  }
+
+  clearToast(): void {
+    this.toast.textContent = "";
+    this.toast.className = "";
+    this.toastTimer = 0;
   }
 
   hideRevive(): void {
